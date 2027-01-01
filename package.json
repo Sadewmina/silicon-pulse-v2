@@ -1,0 +1,22 @@
+{
+  "name": "silicon-pulse",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Silicon Pulse — E-waste to Innovation | Electronics Circuit Design Competition by IEEE IES Student Branch Chapter of Sri Lanka Technology Campus",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5188 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
+  }
+}
