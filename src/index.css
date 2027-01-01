@@ -28,8 +28,11 @@
   padding: 0;
 }
 
-/* Globally hide native browser scrollbar across all engines while preserving smooth scrolling */
+/* Globally hide native browser scrollbar across all engines while preserving smooth scrolling
+   and strictly preventing mobile horizontal overflow without breaking sticky headers */
 html {
+  max-width: 100%;
+  overflow-x: clip;
   scroll-behavior: smooth;
   scroll-padding-top: var(--nav-height);
   background-color: var(--bg-primary);
@@ -39,14 +42,41 @@ html {
 }
 
 body {
+  max-width: 100%;
+  overflow-x: clip;
   font-family: var(--font-sans);
   background-color: var(--bg-primary);
   color: var(--text-primary);
   line-height: 1.55;
-  overflow-x: clip;
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.rounded-full {
+  border-radius: 9999px;
+}
+
+.transform-gpu {
+  transform: translate3d(0, 0, 0);
+}
+
+.pointer-events-none {
+  pointer-events: none;
+}
+
+.overflow-visible {
+  overflow: visible;
+}
+
+.overflow-x-clip {
+  overflow-x: clip;
 }
 
 html::-webkit-scrollbar,
@@ -97,6 +127,8 @@ body::before {
   content: '';
   position: fixed;
   inset: 0;
+  width: 100%;
+  max-width: 100%;
   pointer-events: none;
   z-index: 0;
   background: radial-gradient(
@@ -111,6 +143,9 @@ body::before {
 .circuit-canvas {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
   z-index: 0;
   pointer-events: none;
   mask-image: radial-gradient(
@@ -131,6 +166,8 @@ body::before {
 .film-grain-overlay {
   position: fixed;
   inset: 0;
+  width: 100%;
+  max-width: 100%;
   z-index: 1;
   pointer-events: none;
   opacity: 0.032;
@@ -141,6 +178,8 @@ body::before {
 .app-shell {
   position: relative;
   z-index: 2;
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
 }
 
@@ -854,18 +893,18 @@ body::before {
 
 .robot-ember-backglow {
   position: absolute;
-  top: 18%;
-  width: 112%;
-  aspect-ratio: 1;
-  border-radius: 50%;
+  top: 16%;
+  width: 122%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  transform: translate3d(0, 0, 0);
   background: radial-gradient(
-    circle at 50% 44%,
-    rgba(255, 118, 22, 0.28) 0%,
-    rgba(255, 174, 58, 0.13) 34%,
-    rgba(18, 14, 10, 0.22) 58%,
-    transparent 76%
+    circle at 50% 50%,
+    rgba(255, 118, 22, 0.3) 0%,
+    rgba(255, 162, 48, 0.15) 28%,
+    rgba(255, 112, 18, 0.05) 48%,
+    rgba(255, 106, 0, 0) 66%
   );
-  filter: blur(14px);
   pointer-events: none;
   will-change: transform, opacity;
 }
@@ -873,17 +912,54 @@ body::before {
 .robot-core-aura {
   position: absolute;
   top: 28%;
-  width: 64%;
-  aspect-ratio: 1;
-  border-radius: 50%;
+  width: 72%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  transform: translate3d(0, 0, 0);
   background: radial-gradient(
-    circle,
-    rgba(255, 134, 28, 0.26) 0%,
-    rgba(255, 181, 46, 0.09) 44%,
-    transparent 72%
+    circle at 50% 50%,
+    rgba(255, 134, 28, 0.25) 0%,
+    rgba(255, 181, 46, 0.095) 36%,
+    rgba(255, 106, 0, 0) 66%
   );
   pointer-events: none;
   will-change: transform, opacity;
+}
+
+/* Mobile Hero Robot Stage: keep wrappers overflow-visible & unclipped so circular radial glow
+   never cuts into a square, while softly fading only the lower boots on the robot image itself */
+.robot-cinema-stage.mode-mobile-hero,
+.robot-cinema-stage.mode-mobile-hero .robot-stage-mover,
+.robot-cinema-stage.mode-mobile-hero .robot-sprite-viewport {
+  overflow: visible;
+  clip-path: none;
+}
+
+.robot-cinema-stage.mode-mobile-hero .robot-ember-backglow {
+  top: 28%;
+  width: 116%;
+}
+
+.robot-cinema-stage.mode-mobile-hero .robot-core-aura {
+  top: 38%;
+  width: 74%;
+}
+
+.robot-cinema-stage.mode-mobile-hero .robot-layer-img {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000000 0%,
+    #000000 74%,
+    rgba(0, 0, 0, 0.36) 90%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000000 0%,
+    #000000 74%,
+    rgba(0, 0, 0, 0.36) 90%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
 .robot-layer-img {
@@ -963,6 +1039,8 @@ body::before {
   position: relative;
   z-index: 6;
   width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   padding: 6px 0;
   pointer-events: none;
 }
@@ -3429,6 +3507,9 @@ body::before {
 .site-footer {
   position: relative;
   z-index: 6;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   border-top: 1px solid rgba(255, 164, 72, 0.14);
   background:
     radial-gradient(ellipse 56% 80% at 50% 0%, rgba(255, 118, 22, 0.065) 0%, transparent 72%),
@@ -3913,6 +3994,13 @@ body::before {
     display: none;
   }
 
+  .hero-about-cinema,
+  .hero-scroll-track,
+  .section-block {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   .hero-scroll-track {
     height: auto;
   }
@@ -3971,20 +4059,7 @@ body::before {
     height: 100%;
     justify-content: center;
     align-items: flex-end;
-    -webkit-mask-image: linear-gradient(
-      180deg,
-      #000000 0%,
-      #000000 72%,
-      rgba(0, 0, 0, 0.36) 90%,
-      transparent 100%
-    );
-    mask-image: linear-gradient(
-      180deg,
-      #000000 0%,
-      #000000 72%,
-      rgba(0, 0, 0, 0.36) 90%,
-      transparent 100%
-    );
+    overflow: visible;
   }
 
   .hero-monograph-stage {

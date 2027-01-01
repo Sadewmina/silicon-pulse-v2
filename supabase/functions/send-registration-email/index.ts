@@ -6,7 +6,7 @@ const FROM_EMAIL = "Silicon Pulse V2.0 <noreply@siliconpulse.online>";
 const SITE_URL = "https://siliconpulse.online";
 const SILICON_PULSE_LOGO_URL = "https://eaxwhqhvotrllvhhdkuk.supabase.co/storage/v1/object/public/email-assets/1SP%20Logo%2001%20Orange.png";
 const SB_LOGO_URL = "https://eaxwhqhvotrllvhhdkuk.supabase.co/storage/v1/object/public/email-assets/sb-logo-white.png";
-const CHAPTER_LOGO_URL = "https://eaxwhqhvotrllvhhdkuk.supabase.co/storage/v1/object/public/email-assets/IEEE%20IES%20Logo.png";
+const CHAPTER_LOGO_URL = "https://eaxwhqhvotrllvhhdkuk.supabase.co/storage/v1/object/public/email-assets/SLTC%20IES%20White%20Logo@2x.png";
 const TAGLINE = "E-WASTE TO INNOVATION";
 
 const corsHeaders = {

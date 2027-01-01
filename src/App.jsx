@@ -383,7 +383,7 @@ export default function App() {
           <section
             id="hero"
             ref={heroTrackRef}
-            className="hero-scroll-track"
+            className="hero-scroll-track overflow-x-clip"
             aria-labelledby="hero-heading"
           >
             <div ref={heroViewportRef} className="hero-monograph-viewport">
@@ -405,8 +405,8 @@ export default function App() {
               </div>
 
               {/* Mobile / Tablet Centered Character Slot */}
-              <div className="container mobile-hero-character-wrap">
-                <div className="mobile-hero-robot-slot">
+              <div className="container mobile-hero-character-wrap overflow-visible">
+                <div className="mobile-hero-robot-slot overflow-visible">
                   <HeroAboutRobotRig
                     heroTrackRef={heroTrackRef}
                     aboutSectionRef={aboutSectionRef}

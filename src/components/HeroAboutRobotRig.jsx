@@ -466,8 +466,16 @@ export default function HeroAboutRobotRig({
     <div className={`robot-cinema-stage mode-${mode}`}>
       <div ref={stageMoverRef} className="robot-stage-mover">
         <div ref={spriteViewportRef} className="robot-sprite-viewport">
-          <div ref={setBacklightNode} className="robot-ember-backglow" aria-hidden="true" />
-          <div ref={auraRef} className="robot-core-aura" aria-hidden="true" />
+          <div
+            ref={setBacklightNode}
+            className="robot-ember-backglow rounded-full transform-gpu pointer-events-none"
+            aria-hidden="true"
+          />
+          <div
+            ref={auraRef}
+            className="robot-core-aura rounded-full transform-gpu pointer-events-none"
+            aria-hidden="true"
+          />
 
           {SEQUENCE_FRAMES.map((src, idx) => (
             <img
