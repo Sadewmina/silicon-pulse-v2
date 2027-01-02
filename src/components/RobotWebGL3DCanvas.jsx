@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-// 26% overscan margin (13% on each side) so bold 3D head/shoulder rotation never clips canvas edges,
+// 26% overscan margin (13% on each side) so 3D head/shoulder rotation never clips canvas edges,
 // while at gaze=(0,0) every UV maps to the exact same screen pixel (keeping stomach bottom 0px flush).
 const OVERSCAN = 1.26;
 const MESH_COLS = 88;
@@ -82,15 +82,15 @@ const VERTEX_SHADER_SRC = `
 
     float idleServo = sin(u_time * 1.35) * 0.003;
 
-    // Small, refined head & visor movement toward cursor while keeping torso/body steady
-    float headYaw = u_gaze.x * (0.14 + faceW * 0.055);
-    float headPitch = u_gaze.y * (0.095 + faceW * 0.038) + idleServo * 0.25;
-    float headRoll = -u_gaze.x * 0.018;
+    // Refined head & visor 3D cursor tracking while keeping torso/body grounded and steady
+    float headYaw = u_gaze.x * (0.30 + faceW * 0.12);
+    float headPitch = u_gaze.y * (0.21 + faceW * 0.07) + idleServo * 0.3;
+    float headRoll = -u_gaze.x * 0.04;
 
-    float torsoAtten = 1.0 - bottomGroundLock * 0.92;
-    float torsoYaw = u_gaze.x * 0.018 * (1.0 - bottomGroundLock * 0.65);
-    float torsoPitch = (u_gaze.y * 0.012 + idleServo * 0.5) * torsoAtten;
-    float torsoRoll = 0.0;
+    float torsoAtten = 1.0 - bottomGroundLock * 0.90;
+    float torsoYaw = u_gaze.x * 0.042 * (1.0 - bottomGroundLock * 0.55);
+    float torsoPitch = (u_gaze.y * 0.026 + idleServo * 0.5) * torsoAtten;
+    float torsoRoll = -u_gaze.x * 0.006 * torsoAtten;
 
     vec3 pos = vec3(basePos, zRelief);
 
@@ -118,14 +118,14 @@ const VERTEX_SHADER_SRC = `
 
     vec3 final3D = mix(torsoWorld, headWorld, headW);
 
-    // Subtle inner-hood parallax so face mask & glowing eyes gently track cursor inside the hood
-    final3D.x += u_gaze.x * (headW * 0.010 + faceW * 0.015);
-    final3D.y += -u_gaze.y * (headW * 0.007 + faceW * 0.010);
+    // Inner-hood parallax so face mask & glowing eyes track cursor cleanly inside the hood rim
+    final3D.x += u_gaze.x * (headW * 0.020 + faceW * 0.030);
+    final3D.y += -u_gaze.y * (headW * 0.014 + faceW * 0.021);
 
     // Lock stomach bottom Y strictly at viewport bottom
     final3D.y = mix(final3D.y, basePos.y, bottomGroundLock);
 
-    // Strong 3D perspective camera projection (camDist = 1.92 gives unmistakable 3D foreshortening)
+    // Strong 3D perspective camera projection
     float camDist = 1.92;
     float perspective = camDist / max(0.75, camDist - final3D.z);
     vec2 projected = final3D.xy * perspective;
@@ -156,7 +156,6 @@ const FRAGMENT_SHADER_SRC = `
   varying float v_faceMask;
 
   void main() {
-    // Pass 0: 3D Counter-Parallax Volumetric Shadow & Molten Back-Rim Halo
     if (u_pass < 0.5) {
       vec4 sil = texture2D(u_tex, clamp(v_uv, 0.002, 0.998));
       if (sil.a < 0.02) {
@@ -168,11 +167,9 @@ const FRAGMENT_SHADER_SRC = `
       return;
     }
 
-    // Recessed 3D parallax inside chest reactor core (0.4996, 0.4151)
     vec2 coreDelta = (v_uv - vec2(0.4996, 0.4151)) / vec2(0.066, 0.052);
     float inCore = 1.0 - smoothstep(0.35, 1.0, length(coreDelta));
 
-    // Visor eye lens tracking shift (shifts glowing iris pixels toward cursor)
     vec2 leftEyeDist = (v_uv - vec2(0.4557, 0.2033)) / vec2(0.048, 0.030);
     vec2 rightEyeDist = (v_uv - vec2(0.5425, 0.2036)) / vec2(0.048, 0.030);
     float inEyes = clamp(
@@ -183,7 +180,6 @@ const FRAGMENT_SHADER_SRC = `
     );
 
     vec2 sampleUV = v_uv;
-    // Recessed reactor core shifts slightly opposite, while eye lenses track WITH cursor
     sampleUV += vec2(u_gaze.x * 0.0075, u_gaze.y * 0.0065) * inCore;
     sampleUV -= vec2(u_gaze.x * 0.0115, u_gaze.y * 0.0080) * inEyes;
 
@@ -194,7 +190,6 @@ const FRAGMENT_SHADER_SRC = `
 
     vec3 rgb = texColor.rgb;
 
-    // Fine per-pixel armor bevel normal from high-res color luminance gradient
     float px = 0.0022;
     vec3 cR = texture2D(u_tex, clamp(sampleUV + vec2(px, 0.0), 0.001, 0.999)).rgb;
     vec3 cL = texture2D(u_tex, clamp(sampleUV - vec2(px, 0.0), 0.001, 0.999)).rgb;
@@ -207,11 +202,9 @@ const FRAGMENT_SHADER_SRC = `
 
     vec3 detailNormal = normalize(v_normal + vec3((lumL - lumR) * 1.4, (lumD - lumU) * 1.4, 0.0));
 
-    // Detect glowing molten-orange emissive pixels (eyes, reactor, rib vents)
     float orangeEmissive = clamp((rgb.r - rgb.b) * 1.7 - 0.16, 0.0, 1.0) * step(0.38, rgb.r);
     float armorMask = (1.0 - orangeEmissive * 0.88) * texColor.a;
 
-    // Dynamic 3D Cursor Point-Light + Rim-Light + Opposite-Side 3D Self-Shadowing
     vec3 lightDir = normalize(vec3(u_gaze.x * 1.18, -u_gaze.y * 1.08, 0.60));
     vec3 viewDir = vec3(0.0, 0.0, 1.0);
     vec3 halfVec = normalize(lightDir + viewDir);
@@ -224,16 +217,13 @@ const FRAGMENT_SHADER_SRC = `
 
     float gazeMag = clamp(length(u_gaze), 0.0, 1.35);
 
-    // Darken the far side turning away from cursor for strong 3D volume & contrast
     rgb *= 1.0 - selfShadow * 0.25 * armorMask * gazeMag;
 
-    // Sweep metallic warm amber-orange specular sheen across armor plates facing cursor
     vec3 specTint = vec3(1.0, 0.62, 0.24);
     vec3 rimTint = vec3(1.0, 0.44, 0.06);
     rgb += specTint * (spec * 0.32 + diffuseLit * 0.09) * armorMask * (0.35 + gazeMag * 0.78);
     rgb += rimTint * fresnel * 0.17 * armorMask * (0.30 + gazeMag * 0.82);
 
-    // Living Cybernetic Optic Pupils inside both visor eyes that track & lock onto cursor!
     vec2 pupilShift = vec2(u_gaze.x * 0.014, u_gaze.y * 0.0085);
     vec2 leftPupilCenter = vec2(0.4557, 0.2033) + pupilShift;
     vec2 rightPupilCenter = vec2(0.5425, 0.2036) + pupilShift;
@@ -244,7 +234,6 @@ const FRAGMENT_SHADER_SRC = `
       (1.0 - smoothstep(0.0, 1.0, dLeftPupil)) +
       (1.0 - smoothstep(0.0, 1.0, dRightPupil));
 
-    // Constrain optic pupils strictly inside the glowing visor slits
     float visorGate = clamp(orangeEmissive * 1.45, 0.0, 1.0) * inEyes;
     float pulse = 0.95 + 0.05 * sin(u_time * 3.4);
     rgb += vec3(1.0, 0.93, 0.75) * pupilHotspot * visorGate * 0.82 * pulse;
@@ -327,11 +316,6 @@ function evalAnatomicalZ(u, v, pixelHeightMap, dw, dh) {
   );
 }
 
-/**
- * Extracts a blurred 128x170 luminance height field once on image load and bakes
- * [zRelief, normalX, normalY] directly into the WebGL vertex buffer (zero vertex-texture
- * fetch needed -> 100% universal WebGL 1.0 compatibility across all Windows/Mac/Mobile GPUs).
- */
 function computeReliefAttributeBuffer(img, cols = MESH_COLS, rows = MESH_ROWS) {
   const dw = 128;
   const dh = 170;
@@ -415,177 +399,12 @@ function buildBaseGrid(cols = MESH_COLS, rows = MESH_ROWS) {
   };
 }
 
-const clampNum = (v, min, max) => Math.min(max, Math.max(min, v));
-
 export default function RobotWebGL3DCanvas({ src, active = false }) {
-  const stageRef = useRef(null);
-  const tiltCardRef = useRef(null);
   const canvasRef = useRef(null);
-  const eyeGazeGroupRef = useRef(null);
-  const headHighlightGroupRef = useRef(null);
-  const corePulseGroupRef = useRef(null);
   const activeRef = useRef(active);
   activeRef.current = active;
 
   const [webglReady, setWebglReady] = useState(false);
-
-  // Smooth 60fps GPU-accelerated CSS 3D perspective(1000px) tilt + eye/head cursor gaze tracking
-  // across About & Timeline sections (with idle floating/breathing 3D fallback on touch devices)
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const hoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
-
-    const mouse = {
-      clientX: window.innerWidth * 0.5,
-      clientY: window.innerHeight * 0.45,
-      hasMoved: false,
-    };
-
-    const current = {
-      rotX: 0,
-      rotY: 0,
-      shiftX: 0,
-      shiftY: 0,
-      eyeX: 0,
-      eyeY: 0,
-      headX: 0,
-      headY: 0,
-    };
-
-    let rafId = null;
-    const t0 = performance.now();
-
-    const resetTransforms = () => {
-      if (tiltCardRef.current) {
-        tiltCardRef.current.style.transform =
-          'perspective(1000px) translate3d(0px, 0px, 0px) rotateX(0deg) rotateY(0deg)';
-      }
-      if (eyeGazeGroupRef.current) {
-        eyeGazeGroupRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
-      if (headHighlightGroupRef.current) {
-        headHighlightGroupRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
-      if (corePulseGroupRef.current) {
-        corePulseGroupRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      }
-    };
-
-    const tick3DGaze = (now) => {
-      if (motionQuery.matches) {
-        resetTransforms();
-        rafId = window.requestAnimationFrame(tick3DGaze);
-        return;
-      }
-
-      if (activeRef.current && stageRef.current) {
-        const elapsed = (now - t0) * 0.001;
-        const canHoverTrack = hoverQuery.matches && mouse.hasMoved;
-
-        let targetRotX = 0;
-        let targetRotY = 0;
-        let targetShiftX = 0;
-        let targetShiftY = 0;
-        let targetEyeX = 0;
-        let targetEyeY = 0;
-        let targetHeadX = 0;
-        let targetHeadY = 0;
-
-        if (canHoverTrack) {
-          const rect = stageRef.current.getBoundingClientRect();
-          if (rect.width > 30 && rect.height > 30) {
-            const centerX = rect.left + rect.width * 0.5;
-            // Anchor vertical gaze/tilt reference around upper chest & visor center
-            const centerY = rect.top + rect.height * 0.36;
-
-            const normX = clampNum(
-              (mouse.clientX - centerX) / Math.max(240, window.innerWidth * 0.42),
-              -1,
-              1
-            );
-            const normY = clampNum(
-              (mouse.clientY - centerY) / Math.max(200, window.innerHeight * 0.42),
-              -1,
-              1
-            );
-
-            // Keep body steady (micro ±1deg presence only) while focusing gaze movement on head & eyes
-            targetRotY = clampNum(normX * 1.1, -1.1, 1.1);
-            targetRotX = clampNum(-normY * 0.8, -0.8, 0.8);
-            targetShiftX = 0;
-            targetShiftY = 0;
-
-            // Small, precise eye & head gaze shift so only the head & eyes subtly watch the cursor
-            targetEyeX = clampNum(normX * 2.8, -2.8, 2.8);
-            targetEyeY = clampNum(normY * 2.0, -2.0, 2.0);
-            targetHeadX = clampNum(normX * 1.8, -1.8, 1.8);
-            targetHeadY = clampNum(normY * 1.3, -1.3, 1.3);
-          }
-        } else {
-          // Touch / mobile / pre-hover fallback: calm, minimal head & eye idle life (steady body)
-          targetRotY = Math.sin(elapsed * 0.75) * 0.6;
-          targetRotX = Math.cos(elapsed * 0.6) * 0.45;
-          targetShiftX = 0;
-          targetShiftY = 0;
-          targetEyeX = Math.sin(elapsed * 0.75 + 0.25) * 1.4;
-          targetEyeY = Math.cos(elapsed * 0.6) * 0.9;
-          targetHeadX = Math.sin(elapsed * 0.75) * 1.0;
-          targetHeadY = Math.cos(elapsed * 0.6) * 0.7;
-        }
-
-        // Smooth weighty mechanical lerp
-        const lerp = 0.09;
-        current.rotX += (targetRotX - current.rotX) * lerp;
-        current.rotY += (targetRotY - current.rotY) * lerp;
-        current.shiftX += (targetShiftX - current.shiftX) * lerp;
-        current.shiftY += (targetShiftY - current.shiftY) * lerp;
-        current.eyeX += (targetEyeX - current.eyeX) * 0.12;
-        current.eyeY += (targetEyeY - current.eyeY) * 0.12;
-        current.headX += (targetHeadX - current.headX) * 0.1;
-        current.headY += (targetHeadY - current.headY) * 0.1;
-
-        if (tiltCardRef.current) {
-          tiltCardRef.current.style.transform = `perspective(1000px) translate3d(0px, 0px, 0px) rotateX(${current.rotX.toFixed(
-            3
-          )}deg) rotateY(${current.rotY.toFixed(3)}deg)`;
-        }
-
-        if (eyeGazeGroupRef.current) {
-          eyeGazeGroupRef.current.style.transform = `translate3d(${current.eyeX.toFixed(
-            2
-          )}px, ${current.eyeY.toFixed(2)}px, 0)`;
-        }
-
-        if (headHighlightGroupRef.current) {
-          headHighlightGroupRef.current.style.transform = `translate3d(${current.headX.toFixed(
-            2
-          )}px, ${current.headY.toFixed(2)}px, 0)`;
-        }
-
-        if (corePulseGroupRef.current) {
-          corePulseGroupRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-        }
-      }
-
-      rafId = window.requestAnimationFrame(tick3DGaze);
-    };
-
-    const handleMouseMove = (e) => {
-      mouse.clientX = e.clientX;
-      mouse.clientY = e.clientY;
-      mouse.hasMoved = true;
-    };
-
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    rafId = window.requestAnimationFrame(tick3DGaze);
-
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-    };
-  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -702,7 +521,6 @@ export default function RobotWebGL3DCanvas({ src, active = false }) {
           const innerW = rect.width / OVERSCAN;
           const innerH = rect.height / OVERSCAN;
 
-          // Robot's live visor eye center on screen (automatically follows Right dock in About & Left dock in Timeline)
           const headScreenX = rect.left + padX + innerW * 0.5015;
           const headScreenY = rect.top + padY + innerH * 0.2035;
 
@@ -755,11 +573,9 @@ export default function RobotWebGL3DCanvas({ src, active = false }) {
         gl.uniform1f(uOverscanLoc, OVERSCAN);
         gl.uniform1f(uTimeLoc, elapsed);
 
-        // Pass 0: 3D counter-parallax volumetric shadow & molten rim silhouette behind robot
         gl.uniform1f(uPassLoc, 0.0);
         gl.drawElements(gl.TRIANGLES, indexArray.length, gl.UNSIGNED_SHORT, 0);
 
-        // Pass 1: Main 3D articulated perspective robot mesh with cursor-looking visor & armor lighting
         gl.uniform1f(uPassLoc, 1.0);
         gl.drawElements(gl.TRIANGLES, indexArray.length, gl.UNSIGNED_SHORT, 0);
       }
@@ -796,104 +612,23 @@ export default function RobotWebGL3DCanvas({ src, active = false }) {
   }, [src]);
 
   return (
-    <div ref={stageRef} className="robot-webgl-stage transform-gpu">
-      <div ref={tiltCardRef} className="robot-3d-tilt-card transform-gpu">
-        <canvas
-          ref={canvasRef}
-          className="robot-webgl-canvas"
-          style={{ opacity: webglReady ? 1 : 0 }}
-          aria-hidden="true"
-        />
+    <div className="robot-webgl-stage">
+      <canvas
+        ref={canvasRef}
+        className="robot-webgl-canvas"
+        style={{ opacity: webglReady ? 1 : 0 }}
+        aria-hidden="true"
+      />
 
-        <img
-          src={src}
-          alt="Silicon Pulse robot mascot upper body close-up with glowing orange chest reactor"
-          width="864"
-          height="1152"
-          decoding="async"
-          className="robot-webgl-fallback-img"
-          style={{ opacity: webglReady ? 0 : 1 }}
-        />
-
-        {/* Cursor Gaze Tracking Eye & Head/Reactor Highlight Overlay (±4px to ±8px clamped) */}
-        <svg
-          viewBox="0 0 864 1152"
-          className="robot-gaze-overlay-svg"
-          preserveAspectRatio="xMidYMid meet"
-          aria-hidden="true"
-        >
-          <defs>
-            <radialGradient id="aboutGazeEyeHalo" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ffdf9a" stopOpacity="0.95" />
-              <stop offset="42%" stopColor="#ff8e1c" stopOpacity="0.62" />
-              <stop offset="100%" stopColor="#ff5500" stopOpacity="0" />
-            </radialGradient>
-            <radialGradient id="aboutGazePupil" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-              <stop offset="55%" stopColor="#ffc24b" stopOpacity="0.92" />
-              <stop offset="100%" stopColor="#ff6a00" stopOpacity="0" />
-            </radialGradient>
-            <radialGradient id="aboutHeadRimGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ffaa38" stopOpacity="0.28" />
-              <stop offset="55%" stopColor="#ff6a00" stopOpacity="0.1" />
-              <stop offset="100%" stopColor="#ff4800" stopOpacity="0" />
-            </radialGradient>
-            <radialGradient id="aboutCoreGazeGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#fff3d1" stopOpacity="0.65" />
-              <stop offset="48%" stopColor="#ff9422" stopOpacity="0.34" />
-              <stop offset="100%" stopColor="#ff5500" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* Subtle Head/Hood Directional Specular Highlight Layer */}
-          <g
-            ref={headHighlightGroupRef}
-            className="robot-gaze-head-highlight transform-gpu"
-            style={{ mixBlendMode: 'screen' }}
-          >
-            <ellipse
-              cx="433"
-              cy="222"
-              rx="116"
-              ry="94"
-              fill="url(#aboutHeadRimGlow)"
-            />
-          </g>
-
-          {/* Subtle Chest Arc Reactor Parallax Glow */}
-          <g
-            ref={corePulseGroupRef}
-            className="robot-gaze-core-highlight transform-gpu"
-            style={{ mixBlendMode: 'screen' }}
-          >
-            <circle
-              cx="431.7"
-              cy="490.2"
-              r="46"
-              fill="url(#aboutCoreGazeGlow)"
-            />
-          </g>
-
-          {/* Cursor-Watching Glowing Eyes & Tracking Optic Irises */}
-          <g
-            ref={eyeGazeGroupRef}
-            className="robot-gaze-eyes-layer transform-gpu"
-            style={{ mixBlendMode: 'screen' }}
-          >
-            {/* Left Visor Eye (397, 234.5, +19.4 deg) */}
-            <g transform="translate(397 234.5) rotate(19.4)">
-              <ellipse cx="0" cy="0" rx="22" ry="10.5" fill="url(#aboutGazeEyeHalo)" />
-              <ellipse cx="0" cy="0" rx="11.5" ry="4.4" fill="url(#aboutGazePupil)" />
-            </g>
-
-            {/* Right Visor Eye (469, 234.5, -21.0 deg) */}
-            <g transform="translate(469 234.5) rotate(-21.0)">
-              <ellipse cx="0" cy="0" rx="22" ry="10.5" fill="url(#aboutGazeEyeHalo)" />
-              <ellipse cx="0" cy="0" rx="11.5" ry="4.4" fill="url(#aboutGazePupil)" />
-            </g>
-          </g>
-        </svg>
-      </div>
+      <img
+        src={src}
+        alt="Silicon Pulse robot mascot upper body close-up with glowing orange chest reactor"
+        width="864"
+        height="1152"
+        decoding="async"
+        className="robot-webgl-fallback-img"
+        style={{ opacity: webglReady ? 0 : 1 }}
+      />
     </div>
   );
 }

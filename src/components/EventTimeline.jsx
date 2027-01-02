@@ -210,7 +210,7 @@ export default function EventTimeline() {
 
       if (prefersReduced) {
         if (spineFillRef.current) {
-          spineFillRef.current.style.height = '100%';
+          spineFillRef.current.style.transform = 'scaleY(1)';
         }
         if (spinePacketRef.current) {
           spinePacketRef.current.style.opacity = '0';
@@ -222,6 +222,7 @@ export default function EventTimeline() {
 
       const rect = container.getBoundingClientRect();
       const totalH = Math.max(1, rect.height);
+      const railH = Math.max(1, totalH - 48);
       const triggerY = window.innerHeight * 0.64;
       const rawRatio = Math.min(1, Math.max(0, (triggerY - rect.top) / totalH));
 
@@ -232,12 +233,13 @@ export default function EventTimeline() {
         currentProgress += (rawRatio - currentProgress) * 0.16;
       }
 
-      const pct = currentProgress * 100;
+      // Animate ONLY GPU-composited transform & opacity (zero height/top layout thrashing)
       if (spineFillRef.current) {
-        spineFillRef.current.style.height = `${pct.toFixed(2)}%`;
+        spineFillRef.current.style.transform = `scaleY(${currentProgress.toFixed(4)})`;
       }
       if (spinePacketRef.current) {
-        spinePacketRef.current.style.top = `${pct.toFixed(2)}%`;
+        const packetY = currentProgress * railH;
+        spinePacketRef.current.style.transform = `translate3d(-50%, ${packetY.toFixed(1)}px, 0)`;
         spinePacketRef.current.style.opacity =
           currentProgress > 0.01 && currentProgress < 0.995 ? '1' : '0';
       }

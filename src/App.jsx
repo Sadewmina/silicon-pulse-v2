@@ -27,6 +27,7 @@ import RobotBriefingControl, {
 import SectionDivider from './components/SectionDivider.jsx';
 import SiteFooter from './components/SiteFooter.jsx';
 import SponsorsSection from './components/SponsorsSection.jsx';
+import { useGraphicsLevel } from './context/GraphicsContext.jsx';
 import {
   ABOUT_PILLARS,
   EWASTE_SYNTHESIZER,
@@ -46,6 +47,10 @@ const ORG_SB_LOGO = '/assets/Logos/organizers/sb-logo-white.png';
 const ORG_IES_LOGO = '/assets/Logos/organizers/SLTC%20IES%20White%20Logo@2x.png';
 
 export default function App() {
+  const { graphicsLevel } = useGraphicsLevel();
+  const graphicsLevelRef = useRef(graphicsLevel);
+  graphicsLevelRef.current = graphicsLevel;
+
   const regStatus = useRegistrationStatus();
   const briefing = useRobotBriefing();
   const {
@@ -123,7 +128,8 @@ export default function App() {
   const applyMonographParallax = useCallback(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const isCompact = window.innerWidth <= 1024;
-    if (prefersReducedMotion || isCompact) {
+    const isLite = graphicsLevelRef.current === 'lite';
+    if (prefersReducedMotion || isCompact || isLite) {
       if (heroLeftTitleRef.current) heroLeftTitleRef.current.style.transform = 'none';
       if (heroRightTitleRef.current) heroRightTitleRef.current.style.transform = 'none';
       if (heroBacklightRef.current) heroBacklightRef.current.style.transform = 'none';
@@ -233,7 +239,9 @@ export default function App() {
     };
 
     const handlePointerMove = (e) => {
-      if (motionQuery.matches) return;
+      if (motionQuery.matches || graphicsLevelRef.current === 'lite') return;
+      // Skip hero parallax calculations once scrolled past the hero track
+      if (window.scrollY > window.innerHeight * 2.7) return;
       target.x = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
       target.y = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
       if (rafId === null) {
@@ -278,13 +286,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const handleNavScroll = () => {
+    let navRafId = null;
+    const checkNavScroll = () => {
+      navRafId = null;
       const scrolledNow = window.scrollY > 0;
       setIsScrolled((prev) => (prev !== scrolledNow ? scrolledNow : prev));
     };
-    handleNavScroll();
+    const handleNavScroll = () => {
+      if (navRafId === null) {
+        navRafId = window.requestAnimationFrame(checkNavScroll);
+      }
+    };
+    checkNavScroll();
     window.addEventListener('scroll', handleNavScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleNavScroll);
+    return () => {
+      window.removeEventListener('scroll', handleNavScroll);
+      if (navRafId !== null) window.cancelAnimationFrame(navRafId);
+    };
   }, []);
 
   useEffect(() => {
@@ -650,6 +668,7 @@ export default function App() {
                       className="colophon-logo-sb"
                       width="136"
                       height="26"
+                      decoding="async"
                     />
                     <img
                       src={ORG_IES_LOGO}
@@ -657,6 +676,7 @@ export default function App() {
                       className="colophon-logo-ies"
                       width="66"
                       height="33"
+                      decoding="async"
                     />
                   </div>
                 </div>

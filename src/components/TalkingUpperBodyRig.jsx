@@ -16,8 +16,7 @@ const MOUTH_BAR_SPECS = [
  * Zoomed Hero Upper-Body Talking Robot Rig (`864x1152` / `aspect-ratio: 3 / 4`).
  * Keeps all glowing SVG/CSS overlays (eyes, cybernetic mouth/grille equalizer,
  * collar vocal LED, chest arc reactor core, torso energy vents, and mechanical
- * torso/head micro-motions) pixel-locked across every viewport from 375px mobile
- * through large desktop screens.
+ * torso/head micro-motions) pixel-locked across viewports.
  */
 const TalkingUpperBodyRig = forwardRef(function TalkingUpperBodyRig(
   { src, subscribeVoiceFrame, isSpeaking },

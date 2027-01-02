@@ -1522,19 +1522,7 @@ body.is-briefing-scroll-locked {
   width: 100%;
   aspect-ratio: 3 / 4;
   max-height: 100%;
-  perspective: 1000px;
   pointer-events: none;
-}
-
-.robot-3d-tilt-card {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  /* Pivot around waist/stomach bottom (76.22%) so upper torso & head lean boldly in 3D
-     toward the cursor while keeping the waist anchored cleanly at viewport bottom */
-  transform-origin: 50% 76.22%;
-  will-change: transform;
 }
 
 .robot-webgl-canvas {
@@ -1555,21 +1543,6 @@ body.is-briefing-scroll-locked {
   object-fit: contain;
   object-position: center bottom;
   pointer-events: none;
-}
-
-.robot-gaze-overlay-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.robot-gaze-eyes-layer,
-.robot-gaze-head-highlight,
-.robot-gaze-core-highlight {
-  will-change: transform;
 }
 
 /* ================= BELOW-THE-FOLD EDITORIAL MONOGRAPH SECTIONS ================= */
@@ -2099,7 +2072,7 @@ body.is-briefing-scroll-locked {
   top: 0;
   left: 0;
   width: 100%;
-  height: 0%;
+  height: 100%;
   background: linear-gradient(
     180deg,
     var(--accent-molten) 0%,
@@ -2107,23 +2080,26 @@ body.is-briefing-scroll-locked {
     var(--accent-amber) 100%
   );
   box-shadow: 0 0 10px rgba(255, 114, 18, 0.42);
-  will-change: height;
+  transform-origin: top center;
+  transform: scaleY(0);
+  will-change: transform;
 }
 
 .pcb-spine-packet {
   position: absolute;
   left: 50%;
-  top: 0%;
+  top: 0;
   width: 7px;
   height: 7px;
+  margin-top: -3.5px;
   border-radius: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate3d(-50%, 0, 0);
   background: #ffe7c2;
   box-shadow:
     0 0 8px 2px rgba(255, 181, 46, 0.85),
     0 0 18px 4px rgba(255, 106, 0, 0.5);
   opacity: 0;
-  will-change: top, opacity;
+  will-change: transform, opacity;
 }
 
 .pcb-milestones-list {
@@ -4216,6 +4192,106 @@ body.is-briefing-scroll-locked {
 
 .footer-inline-action:hover {
   color: var(--accent-amber);
+}
+
+/* Footer Graphics Quality Level Toggle (Graphics: High | Balanced | Lite) */
+.footer-graphics-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  letter-spacing: 0.05em;
+}
+
+.footer-graphics-label {
+  color: #8f857a;
+  margin-right: 2px;
+}
+
+.footer-graphics-opt-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.footer-graphics-pipe {
+  color: #463f38;
+  user-select: none;
+}
+
+.footer-graphics-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.footer-graphics-btn:hover {
+  color: var(--text-primary);
+}
+
+.footer-graphics-btn.is-active {
+  color: var(--accent-amber);
+  font-weight: 700;
+  background: rgba(255, 132, 28, 0.12);
+}
+
+.footer-graphics-btn:focus-visible {
+  outline: 1.5px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+/* ================= GRAPHICS QUALITY TIERS (html[data-graphics="..."]) ================= */
+html[data-graphics='balanced'] .film-grain-overlay {
+  opacity: 0.012;
+}
+
+html[data-graphics='balanced'] .robot-ember-backglow,
+html[data-graphics='balanced'] .robot-core-aura {
+  opacity: 0.72;
+}
+
+html[data-graphics='balanced'] .countdown-panel,
+html[data-graphics='balanced'] .briefing-voice-module,
+html[data-graphics='balanced'] .pose-sequence-module {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+}
+
+html[data-graphics='lite'] .film-grain-overlay,
+html[data-graphics='lite'] .pcb-spine-packet {
+  display: none !important;
+}
+
+html[data-graphics='lite'] .site-header.is-scrolled {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(10, 9, 8, 0.98) !important;
+}
+
+html[data-graphics='lite'] .countdown-pulse-dot,
+html[data-graphics='lite'] .pcb-status-pulse,
+html[data-graphics='lite'] .briefing-status-led,
+html[data-graphics='lite'] .scroll-lock-led {
+  animation: none !important;
+}
+
+html[data-graphics='lite'] .countdown-panel,
+html[data-graphics='lite'] .briefing-voice-module,
+html[data-graphics='lite'] .pose-sequence-module,
+html[data-graphics='lite'] .pcb-milestone-card,
+html[data-graphics='lite'] .committee-dossier-card {
+  box-shadow: none !important;
 }
 
 .footer-inline-action:focus-visible {

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Mail } from 'lucide-react';
+import {
+  GRAPHICS_LEVELS,
+  useGraphicsLevel,
+} from '../context/GraphicsContext.jsx';
 import { FOOTER_CONFIG } from '../data/footerData.js';
 
 const ORG_SB_LOGO = '/assets/Logos/organizers/sb-logo-white.png';
@@ -68,6 +72,7 @@ const buildPrivacySections = (contactEmail) => [
 ];
 
 export default function SiteFooter() {
+  const { graphicsLevel, setGraphicsLevel } = useGraphicsLevel();
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const triggerBtnRef = useRef(null);
   const dialogRef = useRef(null);
@@ -147,6 +152,7 @@ export default function SiteFooter() {
                 className="footer-org-logo-sb"
                 width="148"
                 height="28"
+                decoding="async"
               />
               <img
                 src={ORG_IES_LOGO}
@@ -154,6 +160,7 @@ export default function SiteFooter() {
                 className="footer-org-logo-ies"
                 width="72"
                 height="36"
+                decoding="async"
               />
             </div>
 
@@ -172,6 +179,37 @@ export default function SiteFooter() {
             </div>
 
             <div className="footer-legal-links">
+              <div
+                className="footer-graphics-toggle"
+                role="group"
+                aria-label="Graphics quality level"
+              >
+                <span className="footer-graphics-label">Graphics:</span>
+                {GRAPHICS_LEVELS.map((opt, idx) => (
+                  <span key={opt.value} className="footer-graphics-opt-wrap">
+                    <button
+                      type="button"
+                      className={`footer-graphics-btn ${
+                        graphicsLevel === opt.value ? 'is-active' : ''
+                      }`}
+                      aria-pressed={graphicsLevel === opt.value}
+                      onClick={() => setGraphicsLevel(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                    {idx < GRAPHICS_LEVELS.length - 1 && (
+                      <span className="footer-graphics-pipe" aria-hidden="true">
+                        |
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+
+              <span className="footer-legal-sep" aria-hidden="true">
+                &middot;
+              </span>
+
               <button
                 type="button"
                 ref={triggerBtnRef}

@@ -392,8 +392,6 @@ export default function HeroAboutRobotRig({
       }
 
       // Stage 2: 1:1 Anatomically Registered Zoom & Crossfade (Standing Pose-6 <-> Upper Body Part)
-      // At activeZoom = 0, uStartScale = 0.647 matches pose-6 eye-to-reactor span 1:1;
-      // At activeZoom = 1, zooms cleanly into centered Hero upper-body close-up.
       const uStartScale = 0.647;
       const uEndScale = isMobileHero ? 1.16 : 1.24;
       const uStartY = -4;
