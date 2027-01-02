@@ -19,7 +19,7 @@ export const faqData = [
     code: 'Q.01',
     question: 'Who is eligible to compete, and what is the required squad size?',
     answer:
-      'Silicon Pulse is open to currently enrolled undergraduate students from recognized Sri Lankan universities and higher-education institutes. Squads must consist of 2 to 4 members from the same institution—cross-disciplinary mixes across electronics, power systems, mechatronics, and embedded engineering are highly encouraged.',
+      'Silicon Pulse is open to currently enrolled undergraduate students from recognized Sri Lankan universities and higher-education institutes. Squads must consist of 3 to 5 members from the same institution—cross-disciplinary mixes across electronics, power systems, mechatronics, and embedded engineering are highly encouraged.',
   },
   {
     id: 'faq-02',

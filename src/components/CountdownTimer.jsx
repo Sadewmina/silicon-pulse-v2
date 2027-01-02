@@ -1,28 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Calendar } from 'lucide-react';
+import { useMilestonesData } from '../services/milestonesService.js';
 
-// Target Grand Buildathon finale timestamp (Feb 25, 2027 09:00 SLST, with rolling fallback if opened past target)
-function getTargetTimestamp() {
-  const fixedTarget = new Date('2027-02-25T09:00:00+05:30').getTime();
-  const now = Date.now();
-  if (fixedTarget > now) {
-    return fixedTarget;
-  }
-  return now + 45 * 24 * 60 * 60 * 1000;
-}
+const FALLBACK_FINALE_ISO = '2027-02-25T09:00:00+05:30';
 
-const TARGET_TIME = getTargetTimestamp();
-
-const FINAL_DATE_LABEL = new Intl.DateTimeFormat('en-US', {
+const SL_FINAL_DATE_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Colombo',
   month: 'short',
   day: '2-digit',
   year: 'numeric',
-})
-  .format(new Date(TARGET_TIME))
-  .toUpperCase();
+});
 
-function computeTimeLeft() {
-  const diff = Math.max(0, TARGET_TIME - Date.now());
+function resolveTargetTimestamp(milestones) {
+  const finaleMilestone =
+    (milestones || []).find((m) => m.is_physical) ||
+    (milestones && milestones.length > 0 ? milestones[milestones.length - 1] : null);
+
+  if (finaleMilestone?.start_time) {
+    const parsed = Date.parse(finaleMilestone.start_time);
+    if (!Number.isNaN(parsed)) {
+      return parsed;
+    }
+  }
+
+  return Date.parse(FALLBACK_FINALE_ISO);
+}
+
+function computeTimeLeft(targetMs, nowMs) {
+  const diff = Math.max(0, targetMs - nowMs);
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
   const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
   const minutes = Math.floor((diff / (1000 * 60)) % 60);
@@ -36,14 +41,22 @@ function computeTimeLeft() {
 }
 
 export default function CountdownTimer({ className = '' }) {
-  const [timeLeft, setTimeLeft] = useState(() => computeTimeLeft());
+  const milestones = useMilestonesData();
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     const interval = window.setInterval(() => {
-      setTimeLeft(computeTimeLeft());
+      setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(interval);
   }, []);
+
+  const targetMs = useMemo(() => resolveTargetTimestamp(milestones), [milestones]);
+  const finalDateLabel = useMemo(
+    () => SL_FINAL_DATE_FMT.format(new Date(targetMs)).toUpperCase(),
+    [targetMs]
+  );
+  const timeLeft = computeTimeLeft(targetMs, nowMs);
 
   const units = [
     { key: 'days', value: timeLeft.days, label: 'DAYS' },
@@ -63,9 +76,9 @@ export default function CountdownTimer({ className = '' }) {
           <span className="countdown-pulse-dot" aria-hidden="true" />
           <span>GRAND FINALE COUNTDOWN</span>
         </div>
-        <div className="countdown-final-date" aria-label={`Final date ${FINAL_DATE_LABEL}`}>
+        <div className="countdown-final-date" aria-label={`Final date ${finalDateLabel}`}>
           <Calendar size={12} aria-hidden="true" />
-          <span>FINAL DATE: {FINAL_DATE_LABEL}</span>
+          <span>FINAL DATE: {finalDateLabel}</span>
         </div>
       </div>
 

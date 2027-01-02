@@ -36,9 +36,9 @@ export const guidelines = [
     code: 'RULE 01',
     title: 'Squad Composition & Eligibility',
     summary:
-      'Open to undergraduate squads from recognized Sri Lankan universities and higher-education institutes competing in teams of two to four members.',
+      'Open to undergraduate squads from recognized Sri Lankan universities and higher-education institutes competing in teams of three to five members.',
     details: [
-      'Each squad must comprise 2 to 4 currently enrolled undergraduate students; cross-department teams within the same institution are encouraged.',
+      'Each squad must comprise 3 to 5 currently enrolled undergraduate students from the same institution; cross-department teams are encouraged.',
       'An individual competitor may register under only one squad across the entire Silicon Pulse competition cycle.',
       'All members must present valid university identification during Virtual Qualification defense and on-campus Final Buildathon check-in at SLTC.',
     ],

@@ -17,7 +17,6 @@ import {
 import {
   formatSriLankaLocalDisplay,
   normalizeSriLankaWhatsAppE164,
-  sendConfirmationEmails,
   submitRegistrationToDB,
   validateSriLankaWhatsApp,
 } from '../services/registrationService.js';
@@ -544,7 +543,6 @@ export default function RegistrationSection() {
         return;
       }
 
-      await sendConfirmationEmails(payload);
       setConfirmedTeamName(payload.teamName);
     } catch {
       setServerConflicts((prev) => ({

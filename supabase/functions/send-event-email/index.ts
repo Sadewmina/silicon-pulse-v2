@@ -27,37 +27,85 @@ interface ResendEmailPayload {
   html: string;
 }
 
-interface TimelineEventRow {
-  id: string | number;
+interface MilestoneRow {
+  id: number | string;
+  code?: string | null;
   title: string;
-  event_date: string;
-  event_time?: string;
-  phase?: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  platform_or_location?: string | null;
+  is_physical?: boolean | null;
+  is_registration?: boolean | null;
+  status_override?: string | null;
+  zoom_link?: string | null;
+  recording_link?: string | null;
 }
 
-// Helper: Get YYYY-MM-DD in Sri Lanka time (UTC+5:30) with an optional day offset
-function getSLDateString(offsetDays = 0): string {
-  const now = new Date();
-  const slTime = new Date(
-    now.getTime() + 5.5 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000
-  );
-  return slTime.toISOString().split("T")[0];
+const SL_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Colombo",
+  month: "short",
+  day: "2-digit",
+  year: "numeric",
+});
+
+const SL_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Colombo",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function escapeHtml(raw: string): string {
+  return String(raw || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function isoToSLDateAndTime(isoStr?: string | null): {
-  event_date: string;
-  event_time: string;
-} {
-  if (!isoStr) return { event_date: "", event_time: "" };
-  const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return { event_date: "", event_time: "" };
-  const slShifted = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
-  const event_date = slShifted.toISOString().split("T")[0];
-  const hhmm = slShifted.toISOString().split("T")[1]?.slice(0, 5) || "";
-  return { event_date, event_time: hhmm ? `${hhmm} SLST` : "" };
+function isValidHttpUrl(raw?: string | null): boolean {
+  const trimmed = (raw || "").trim();
+  return trimmed.length > 0 && /^https?:\/\//i.test(trimmed);
 }
 
-function deduplicateMembers(rows: Array<{ name?: string | null; email?: string | null }>): RecipientMember[] {
+function formatMilestoneSLDateTime(
+  startIso?: string | null,
+  endIso?: string | null
+): { dateLabel: string; timeLabel: string } {
+  if (!startIso) return { dateLabel: "Check website timeline", timeLabel: "Check website timeline" };
+  const s = new Date(startIso);
+  if (Number.isNaN(s.getTime())) {
+    return { dateLabel: "Check website timeline", timeLabel: "Check website timeline" };
+  }
+
+  const startDate = SL_DATE_FORMATTER.format(s);
+  const startTime = SL_TIME_FORMATTER.format(s);
+
+  if (endIso) {
+    const e = new Date(endIso);
+    if (!Number.isNaN(e.getTime()) && e.getTime() > s.getTime()) {
+      const endDate = SL_DATE_FORMATTER.format(e);
+      const endTime = SL_TIME_FORMATTER.format(e);
+      // Only show range if same-day or < 36h event (prevents accidental month-long span typos)
+      const spanHours = (e.getTime() - s.getTime()) / (1000 * 60 * 60);
+      if (spanHours <= 36) {
+        const dateLabel = endDate === startDate ? startDate : `${startDate} – ${endDate}`;
+        const timeLabel =
+          endTime === startTime
+            ? `${startTime} SLST`
+            : `${startTime} – ${endTime} SLST`;
+        return { dateLabel, timeLabel };
+      }
+    }
+  }
+
+  return { dateLabel: startDate, timeLabel: `${startTime} SLST` };
+}
+
+function deduplicateMembers(
+  rows: Array<{ name?: string | null; email?: string | null }>
+): RecipientMember[] {
   const seen = new Set<string>();
   const list: RecipientMember[] = [];
   for (const row of rows) {
@@ -65,7 +113,7 @@ function deduplicateMembers(rows: Array<{ name?: string | null; email?: string |
     if (!email || seen.has(email)) continue;
     seen.add(email);
     list.push({
-      name: (row.name || "Competitor").trim(),
+      name: (row.name || "Delegate").trim(),
       email,
     });
   }
@@ -135,109 +183,141 @@ function buildEmailLayout(
 }
 
 function getEmailContent(
-  type: string,
+  type:
+    | "workshop_reminder"
+    | "virtual_inspection"
+    | "buildathon_reminder"
+    | "workshop_recording"
+    | "delegate_handbook",
   memberName: string,
-  event: { title: string; date: string; time?: string; handbookUrl?: string }
+  event: {
+    title: string;
+    phaseCode?: string;
+    dateLabel: string;
+    timeLabel: string;
+    platformOrLocation?: string;
+    recordingUrl?: string;
+    handbookUrl?: string;
+  }
 ) {
+  const safeName = escapeHtml(memberName);
+  const safeTitle = escapeHtml(event.title);
+  const safeDate = escapeHtml(event.dateLabel);
+  const safeTime = escapeHtml(event.timeLabel);
+  const safePhase = escapeHtml(event.phaseCode || "Timeline");
+  const safeVenue = escapeHtml(
+    event.platformOrLocation || "Sri Lanka Technology Campus (SLTC)"
+  );
+
   switch (type) {
+    // 1. 24-Hour Reminder for Online Workshop 1 & Online Workshop 2 (All Delegates)
     case "workshop_reminder":
       return {
         subject: `Reminder: ${event.title} is Tomorrow — Silicon Pulse V2.0`,
-        title: `See you tomorrow at ${event.title}!`,
-        ctaLabel: "Go to Timeline",
+        title: `${safeTitle} Takes Place Tomorrow!`,
+        ctaLabel: "Go to Event Timeline",
         ctaUrl: `${SITE_URL}/#timeline`,
         bodyHtml: `
           <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
-            Hi <strong>${memberName}</strong>, this is a friendly reminder that our online workshop is scheduled for tomorrow.
+            Hi <strong>${safeName}</strong>,<br /><br />
+            This is a 24-hour reminder that <strong>${safeTitle}</strong> will be held tomorrow. Please coordinate with your squad and be ready to attend live.
           </p>
           <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:6px;margin:0 0 20px;">
-            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong>Date:</strong> ${event.date}</td></tr>
-            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;"><strong>Time:</strong> ${event.time || "Check website timeline"}</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong style="color:#f59e0b;">Session:</strong> ${safeTitle} (Phase ${safePhase})</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong style="color:#f59e0b;">Date:</strong> ${safeDate}</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;"><strong style="color:#f59e0b;">Time:</strong> ${safeTime}</td></tr>
           </table>
-          <p style="margin:0 0 8px;font-size:13px;color:#f59e0b;font-weight:bold;text-transform:uppercase;letter-spacing:1px;">How to Join the Meeting</p>
+          <p style="margin:0 0 8px;font-size:13px;color:#f59e0b;font-weight:bold;text-transform:uppercase;letter-spacing:1px;">How to Join via Zoom</p>
           <ol style="color:#d4d4d8;font-size:14px;line-height:1.8;margin:0 0 16px;padding-left:20px;">
-            <li>Visit the website: <a href="${SITE_URL}" style="color:#f59e0b;">${SITE_URL}</a></li>
-            <li>Go to the <strong>Timeline</strong> section</li>
-            <li>Click the <strong>Join Zoom</strong> button in <strong>Phase 2</strong></li>
+            <li>Visit <a href="${SITE_URL}/#timeline" style="color:#f59e0b;">${SITE_URL}</a> and open the <strong>Timeline</strong> section.</li>
+            <li>Locate <strong>Phase ${safePhase} — ${safeTitle}</strong>.</li>
+            <li>Click the <strong>JOIN ZOOM</strong> button to enter the session.</li>
           </ol>
           <p style="color:#a1a1aa;font-size:13px;line-height:1.5;margin:0;">
-            <em>Note: The Zoom joining button will be activated <strong>30 minutes before</strong> the session starts.</em>
+            <em>Note: The <strong>JOIN ZOOM</strong> button remains locked and activates automatically <strong>30 minutes before</strong> the session starts.</em>
           </p>`,
       };
 
-    case "workshop_recording":
+    // 2. 24-Hour Reminder for Virtual Qualification / Inspection Round (All Delegates)
+    case "virtual_inspection":
       return {
-        subject: `Recording Available: ${event.title} — Silicon Pulse V2.0`,
-        title: `Workshop Recording is Now Live!`,
-        ctaLabel: "Watch Recording on Website",
+        subject: `Reminder: ${event.title} is Tomorrow — Silicon Pulse V2.0`,
+        title: `24 Hours Until ${safeTitle}!`,
+        ctaLabel: "Go to Event Timeline",
         ctaUrl: `${SITE_URL}/#timeline`,
         bodyHtml: `
           <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
-            Hi <strong>${memberName}</strong>,<br /><br />
-            The recording for <strong>${event.title}</strong> is now linked on the Silicon Pulse V2.0 website.
-            Head over to the site whenever you'd like to rewatch or catch up before the next phase!
-          </p>`,
-      };
-
-    case "virtual_inspection":
-      return {
-        subject: `Get Ready: Virtual Inspection Round — Silicon Pulse V2.0`,
-        title: `Ready for the Virtual Inspection Round?`,
-        ctaLabel: "View Event Website",
-        ctaUrl: SITE_URL,
-        bodyHtml: `
-          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
-            Hi <strong>${memberName}</strong>,<br /><br />
-            The <strong>Silicon Pulse V2.0 Virtual Inspection Round</strong> (${event.date}) is right around the corner.
-            Double-check your setup, coordinate with your team, and be ready to give it your absolute best!
-          </p>`,
-      };
-
-    case "buildathon_reminder":
-      return {
-        subject: `2 Days Left: Physical Buildathon — Silicon Pulse V2.0`,
-        title: `2 Days Until the Physical Buildathon!`,
-        ctaLabel: "Check Details on Website",
-        ctaUrl: SITE_URL,
-        bodyHtml: `
-          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
-            Hi <strong>${memberName}</strong>,<br /><br />
-            Congratulations on qualifying for the physical round! We're just <strong>2 days away</strong> from the <strong>Silicon Pulse V2.0 Physical Buildathon</strong> (${event.date}${event.time ? `, ${event.time}` : ""})!
-            Make sure your team is ready with all required components, university IDs, laptops, and energy. See you there!
-          </p>`,
-      };
-
-    case "delegate_handbook": {
-      const handbookUrl = event.handbookUrl || `${SITE_URL}/#guidelines`;
-      return {
-        subject: `Official Delegate Handbook Released — Silicon Pulse V2.0`,
-        title: `Official Delegate Handbook is Now Live!`,
-        ctaLabel: "Download Delegate Handbook",
-        ctaUrl: handbookUrl,
-        bodyHtml: `
-          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
-            Hi <strong>${memberName}</strong>,<br /><br />
-            The official <strong>Silicon Pulse V2.0 Delegate Handbook</strong> has been published!
-            Please review it with your squad for full competition rules, reclaimed e-waste specifications, judging criteria, and round guidelines.
+            Hi <strong>${safeName}</strong>,<br /><br />
+            This is your 24-hour reminder that the <strong>${safeTitle}</strong> takes place tomorrow. Ensure your schematics, Bill of Salvaged Materials (BoSM), and donor e-waste boards are ready for review!
           </p>
-          <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:6px;margin:0 0 16px;">
-            <tr>
-              <td style="padding:12px 16px;font-size:13px;color:#d4d4d8;word-break:break-all;">
-                <strong style="color:#f59e0b;">Direct Handbook Link:</strong><br />
-                <a href="${handbookUrl}" target="_blank" rel="noopener noreferrer" style="color:#f59e0b;text-decoration:underline;">
-                  ${handbookUrl}
-                </a>
-              </td>
-            </tr>
+          <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:6px;margin:0 0 20px;">
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong style="color:#f59e0b;">Round:</strong> ${safeTitle} (Phase ${safePhase})</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong style="color:#f59e0b;">Date:</strong> ${safeDate}</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;"><strong style="color:#f59e0b;">Time:</strong> ${safeTime}</td></tr>
           </table>
           <p style="color:#a1a1aa;font-size:13px;line-height:1.5;margin:0;">
-            You can also access the handbook anytime under the <strong>Guidelines</strong> section on <a href="${SITE_URL}/#guidelines" style="color:#f59e0b;">${SITE_URL}</a>.
+            <em>How to join: Visit the <strong>Timeline</strong> section on <a href="${SITE_URL}/#timeline" style="color:#f59e0b;">${SITE_URL}</a>. The <strong>JOIN ZOOM</strong> button in <strong>Phase ${safePhase}</strong> activates automatically <strong>30 minutes before</strong> the session begins.</em>
+          </p>`,
+      };
+
+    // 3. 48-Hour Physical Competition Reminder (Strictly Qualified Teams Only)
+    case "buildathon_reminder":
+      return {
+        subject: `48 Hours Left: ${event.title} — Silicon Pulse V2.0`,
+        title: `48 Hours Until the Physical Buildathon!`,
+        ctaLabel: "Check Finale Details on Website",
+        ctaUrl: `${SITE_URL}/#timeline`,
+        bodyHtml: `
+          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
+            Hi <strong>${safeName}</strong>,<br /><br />
+            Congratulations on qualifying for the physical round of <strong>Silicon Pulse V2.0</strong>! We are now <strong>48 hours away</strong> from <strong>${safeTitle}</strong>.
+          </p>
+          <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#18181b;border:1px solid #27272a;border-radius:6px;margin:0 0 18px;">
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong style="color:#f59e0b;">Date:</strong> ${safeDate}</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;border-bottom:1px solid #27272a;"><strong style="color:#f59e0b;">Time:</strong> ${safeTime}</td></tr>
+            <tr><td style="padding:10px 16px;font-size:14px;color:#f4f4f5;"><strong style="color:#f59e0b;">Location:</strong> ${safeVenue}</td></tr>
+          </table>
+          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0;">
+            Make sure your squad arrives on time with valid university IDs, laptops, required tools, and documented e-waste donor boards. See you on campus!
+          </p>`,
+      };
+
+    // 4. Zoom Recording Available on Site (2 Online Workshops — After 24 Hrs + Recording Link Added)
+    case "workshop_recording":
+      return {
+        subject: `Zoom Recording Available: ${event.title} — Silicon Pulse V2.0`,
+        title: `${safeTitle} Zoom Recording is Available on Site!`,
+        ctaLabel: "View Zoom Recording on Website",
+        ctaUrl: `${SITE_URL}/#timeline`,
+        bodyHtml: `
+          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
+            Hi <strong>${safeName}</strong>,<br /><br />
+            The Zoom session recording for <strong>${safeTitle}</strong> is now available on the official <strong>Silicon Pulse V2.0</strong> website!
+            Visit the <strong>Timeline</strong> section and click <strong>VIEW ZOOM RECORDING</strong> under <strong>Phase ${safePhase}</strong> whenever you would like to watch or review the session.
+          </p>`,
+      };
+
+    // 5. Delegate Handbook Available on Site (All Registered Delegates)
+    case "delegate_handbook": {
+      const safeHandbookUrl = escapeHtml(
+        event.handbookUrl || `${SITE_URL}/#guidelines`
+      );
+      return {
+        subject: `Delegate Handbook Available Now — Silicon Pulse V2.0`,
+        title: `Official Delegate Handbook is Available to Download!`,
+        ctaLabel: "Download Delegate Handbook",
+        ctaUrl: safeHandbookUrl,
+        bodyHtml: `
+          <p style="color:#d4d4d8;font-size:14px;line-height:1.6;margin:0 0 16px;">
+            Hi <strong>${safeName}</strong>,<br /><br />
+            The official <strong>Silicon Pulse V2.0 Delegate Handbook</strong> is now available on the website and ready for you to download!
+            Review it carefully with your squad for full competition specifications, reclaimed e-waste component rules, judging criteria, and round guidelines.
+          </p>
+          <p style="color:#a1a1aa;font-size:13px;line-height:1.5;margin:0;">
+            You can download it directly via the button above or anytime under the <strong>Competition Guidelines</strong> section at <a href="${SITE_URL}/#guidelines" style="color:#f59e0b;">${SITE_URL}/#guidelines</a>.
           </p>`,
       };
     }
-
-    default:
-      throw new Error(`Unknown email type: ${type}`);
   }
 }
 
@@ -289,13 +369,12 @@ Deno.serve(async (req: Request) => {
   try {
     if (!RESEND_API_KEY) throw new Error("Missing RESEND_API_KEY secret");
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const nowMs = Date.now();
 
     // Optional Database Webhook payload detection (if a Supabase Database Webhook on
-    // `public.site_settings` UPDATE is also pointed at this Edge Function)
+    // `public.site_settings` UPDATE is also attached for instant handbook dispatch)
     const webhookBody =
-      req.method === "POST"
-        ? await req.json().catch(() => null)
-        : null;
+      req.method === "POST" ? await req.json().catch(() => null) : null;
     const isSiteSettingsWebhook =
       webhookBody &&
       typeof webhookBody === "object" &&
@@ -317,7 +396,7 @@ Deno.serve(async (req: Request) => {
 
     const dispatched: string[] = [];
 
-    // 1. Fetch all registered members (used for general reminders & Delegate Handbook email)
+    // 1. Load all registered delegates from `public.team_members`
     const { data: allMemberRows, error: membersError } = await supabase
       .from("team_members")
       .select("name, email");
@@ -325,9 +404,7 @@ Deno.serve(async (req: Request) => {
     if (membersError) throw membersError;
     const allMembers = deduplicateMembers(allMemberRows || []);
 
-    // 2. Automatic Delegate Handbook Notification (`public.site_settings`)
-    // Compares `value` against `last_notified_value` on `key = 'delegate_handbook_url'`
-    // and updates `last_notified_value` after sending so duplicates are never sent.
+    // 2. Automatic Delegate Handbook Available Email (`public.site_settings`)
     const { data: handbookSetting, error: settingError } = await supabase
       .from("site_settings")
       .select("key, value, last_notified_value")
@@ -336,18 +413,20 @@ Deno.serve(async (req: Request) => {
 
     if (!settingError && handbookSetting) {
       const currentHandbookUrl = (handbookSetting.value || "").trim();
-      const lastNotifiedUrl = (handbookSetting.last_notified_value || "").trim();
+      const lastNotifiedUrl = (
+        handbookSetting.last_notified_value || ""
+      ).trim();
 
       if (
-        currentHandbookUrl &&
-        /^https?:\/\//i.test(currentHandbookUrl) &&
+        isValidHttpUrl(currentHandbookUrl) &&
         currentHandbookUrl !== lastNotifiedUrl &&
         allMembers.length > 0
       ) {
         const handbookPayloads: ResendEmailPayload[] = allMembers.map((m) => {
           const content = getEmailContent("delegate_handbook", m.name, {
             title: "Official Delegate Handbook",
-            date: "",
+            dateLabel: "",
+            timeLabel: "",
             handbookUrl: currentHandbookUrl,
           });
           return {
@@ -371,13 +450,12 @@ Deno.serve(async (req: Request) => {
             .eq("key", "delegate_handbook_url");
 
           dispatched.push(
-            `Delegate Handbook (delegate_handbook -> ${sentCount} members)`
+            `Delegate Handbook (delegate_handbook -> ${sentCount} delegates)`
           );
         }
       }
     }
 
-    // If invoked specifically by a `site_settings` UPDATE webhook, return immediately after handbook check
     if (isSiteSettingsWebhook) {
       return new Response(JSON.stringify({ success: true, dispatched }), {
         status: 200,
@@ -385,120 +463,181 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // 3. Automatic Timeline Event Reminders
-    const yesterday = getSLDateString(-1);
-    const tomorrow = getSLDateString(1);
-    const inTwoDays = getSLDateString(2);
+    // 3. Load live milestones directly from `public.milestones`
+    const { data: milestoneRows, error: milestonesError } = await supabase
+      .from("milestones")
+      .select(
+        "id, code, title, start_time, end_time, platform_or_location, is_physical, is_registration, status_override, zoom_link, recording_link"
+      )
+      .order("id", { ascending: true });
 
-    let events: TimelineEventRow[] = [];
-    const { data: timelineData, error: timelineError } = await supabase
-      .from("timeline")
-      .select("id, title, event_date, event_time, phase");
+    if (milestonesError) throw milestonesError;
+    const milestones = (milestoneRows || []) as MilestoneRow[];
 
-    if (!timelineError && timelineData) {
-      events = timelineData as TimelineEventRow[];
-    } else {
-      // Seamless fallback to `public.milestones` if `timeline` table is named `milestones`
-      const { data: milestonesData, error: milestonesError } = await supabase
-        .from("milestones")
-        .select("id, title, start_time, code");
-      if (milestonesError) throw timelineError || milestonesError;
-      events = (milestonesData || []).map((ms) => {
-        const { event_date, event_time } = isoToSLDateAndTime(ms.start_time);
-        return {
-          id: ms.id,
-          title: ms.title,
-          event_date,
-          event_time,
-          phase: ms.code,
-        };
-      });
-    }
+    // Locate Virtual Qualification/Inspection Round so Physical Round reminder
+    // confirms it runs after the virtual inspection round
+    const virtualMilestone = milestones.find((m) => {
+      const t = (m.title || "").toLowerCase();
+      return (
+        !m.is_registration &&
+        !m.is_physical &&
+        (t.includes("qualification") ||
+          t.includes("inspection") ||
+          t.includes("virtual"))
+      );
+    });
 
-    // Lazy-loaded qualified members list (strictly teams with `visual_inspection_status = 'qualified'`)
     let qualifiedMembersCache: RecipientMember[] | null = null;
 
-    for (const ev of events) {
-      const titleLower = (ev.title || "").toLowerCase();
-      let emailType: string | null = null;
+    for (const ms of milestones) {
+      if (ms.is_registration) continue;
 
-      if (titleLower.includes("workshop")) {
-        if (ev.event_date === tomorrow) emailType = "workshop_reminder";
-        else if (ev.event_date === yesterday) emailType = "workshop_recording";
-      } else if (
-        (titleLower.includes("inspection") ||
-          titleLower.includes("qualification")) &&
-        ev.event_date === tomorrow
-      ) {
-        emailType = "virtual_inspection";
-      } else if (
-        (titleLower.includes("buildathon") ||
-          titleLower.includes("physical")) &&
-        ev.event_date === inTwoDays
-      ) {
-        emailType = "buildathon_reminder";
+      const startMs = ms.start_time ? Date.parse(ms.start_time) : NaN;
+      if (Number.isNaN(startMs)) continue;
+
+      const titleLower = (ms.title || "").toLowerCase();
+      const isOnlineWorkshop = !ms.is_physical && titleLower.includes("workshop");
+      const isVirtualInspection =
+        !ms.is_physical &&
+        !isOnlineWorkshop &&
+        (titleLower.includes("qualification") ||
+          titleLower.includes("inspection") ||
+          titleLower.includes("virtual"));
+      const isPhysicalCompetition = Boolean(ms.is_physical);
+
+      const hoursUntilStart = (startMs - nowMs) / (1000 * 60 * 60);
+      const hoursSinceStart = (nowMs - startMs) / (1000 * 60 * 60);
+
+      const candidateJobs: Array<{
+        emailType:
+          | "workshop_reminder"
+          | "virtual_inspection"
+          | "buildathon_reminder"
+          | "workshop_recording";
+        qualifiedOnly: boolean;
+      }> = [];
+
+      // A. 24 hours before Online Workshop 1 & Online Workshop 2 -> All Delegates
+      if (isOnlineWorkshop && hoursUntilStart > 0 && hoursUntilStart <= 24.5) {
+        candidateJobs.push({
+          emailType: "workshop_reminder",
+          qualifiedOnly: false,
+        });
       }
 
-      if (!emailType) continue;
+      // B. 24 hours after Online Workshop 1 & 2 AND recording_link added in Supabase -> All Delegates
+      if (
+        isOnlineWorkshop &&
+        hoursSinceStart >= 24 &&
+        isValidHttpUrl(ms.recording_link)
+      ) {
+        candidateJobs.push({
+          emailType: "workshop_recording",
+          qualifiedOnly: false,
+        });
+      }
 
-      // Skip if this timeline event's email was already sent
-      const { data: alreadySent } = await supabase
-        .from("email_dispatch_log")
-        .select("id")
-        .eq("timeline_id", String(ev.id))
-        .eq("email_type", emailType)
-        .maybeSingle();
+      // C. 24 hours before Virtual Qualification / Inspection Round -> All Delegates
+      if (
+        isVirtualInspection &&
+        hoursUntilStart > 0 &&
+        hoursUntilStart <= 24.5
+      ) {
+        candidateJobs.push({
+          emailType: "virtual_inspection",
+          qualifiedOnly: false,
+        });
+      }
 
-      if (alreadySent) continue;
+      // D. 48 hours before Physical Competition (after Virtual Inspection Round) -> Qualified Teams Only
+      if (isPhysicalCompetition && hoursUntilStart > 0 && hoursUntilStart <= 48.5) {
+        const virtualStartMs = virtualMilestone?.start_time
+          ? Date.parse(virtualMilestone.start_time)
+          : NaN;
+        const isAfterVirtualRound =
+          !virtualMilestone ||
+          Number.isNaN(virtualStartMs) ||
+          nowMs >= virtualStartMs ||
+          (virtualMilestone.status_override || "").toUpperCase() === "COMPLETED";
 
-      // Scope Physical Round (`buildathon_reminder`) strictly to members whose parent team
-      // in `public.teams` (`team_members.team_id = teams.id`) has `visual_inspection_status = 'qualified'`
-      let targetRecipients: RecipientMember[] = allMembers;
-
-      if (emailType === "buildathon_reminder") {
-        if (qualifiedMembersCache === null) {
-          const { data: qualifiedRows, error: qualifiedError } = await supabase
-            .from("team_members")
-            .select(
-              "name, email, team_id, teams!inner(id, visual_inspection_status)"
-            )
-            .eq("teams.visual_inspection_status", "qualified");
-
-          if (qualifiedError) throw qualifiedError;
-          qualifiedMembersCache = deduplicateMembers(qualifiedRows || []);
+        if (isAfterVirtualRound) {
+          candidateJobs.push({
+            emailType: "buildathon_reminder",
+            qualifiedOnly: true,
+          });
         }
-        targetRecipients = qualifiedMembersCache;
       }
 
-      if (targetRecipients.length === 0) continue;
+      for (const job of candidateJobs) {
+        const { data: alreadySent } = await supabase
+          .from("email_dispatch_log")
+          .select("id")
+          .eq("timeline_id", String(ms.id))
+          .eq("email_type", job.emailType)
+          .maybeSingle();
 
-      const eventPayloads: ResendEmailPayload[] = targetRecipients.map((m) => {
-        const content = getEmailContent(emailType!, m.name, {
-          title: ev.title,
-          date: ev.event_date,
-          time: ev.event_time,
+        if (alreadySent) continue;
+
+        let recipients: RecipientMember[] = allMembers;
+
+        if (job.qualifiedOnly) {
+          if (qualifiedMembersCache === null) {
+            const { data: qualifiedRows, error: qualifiedError } =
+              await supabase
+                .from("team_members")
+                .select(
+                  "name, email, team_id, teams!inner(id, visual_inspection_status)"
+                )
+                .eq("teams.visual_inspection_status", "qualified");
+
+            if (qualifiedError) throw qualifiedError;
+            qualifiedMembersCache = deduplicateMembers(qualifiedRows || []);
+          }
+          recipients = qualifiedMembersCache;
+        }
+
+        if (recipients.length === 0) continue;
+
+        const { dateLabel, timeLabel } = formatMilestoneSLDateTime(
+          ms.start_time,
+          ms.end_time
+        );
+        const phaseCode =
+          (ms.code || "").trim() || String(ms.id).padStart(2, "0");
+
+        const payloads: ResendEmailPayload[] = recipients.map((member) => {
+          const content = getEmailContent(job.emailType, member.name, {
+            title: ms.title,
+            phaseCode,
+            dateLabel,
+            timeLabel,
+            platformOrLocation: ms.platform_or_location || undefined,
+            recordingUrl: (ms.recording_link || "").trim() || undefined,
+          });
+          return {
+            from: FROM_EMAIL,
+            to: [member.email],
+            subject: content.subject,
+            html: buildEmailLayout(
+              content.title,
+              content.bodyHtml,
+              content.ctaLabel,
+              content.ctaUrl
+            ),
+          };
         });
-        return {
-          from: FROM_EMAIL,
-          to: [m.email],
-          subject: content.subject,
-          html: buildEmailLayout(
-            content.title,
-            content.bodyHtml,
-            content.ctaLabel,
-            content.ctaUrl
-          ),
-        };
-      });
 
-      const sentCount = await dispatchResendEmails(eventPayloads);
-      if (sentCount > 0) {
-        await supabase.from("email_dispatch_log").insert({
-          timeline_id: String(ev.id),
-          email_type: emailType,
-        });
+        const sentCount = await dispatchResendEmails(payloads);
+        if (sentCount > 0) {
+          await supabase.from("email_dispatch_log").insert({
+            timeline_id: String(ms.id),
+            email_type: job.emailType,
+          });
 
-        dispatched.push(`${ev.title} (${emailType} -> ${sentCount} members)`);
+          dispatched.push(
+            `${ms.title} (${job.emailType} -> ${sentCount} delegates)`
+          );
+        }
       }
     }
 
@@ -507,6 +646,7 @@ Deno.serve(async (req: Request) => {
       headers: { "Content-Type": "application/json" },
     });
   } catch (err) {
+    console.error("send-event-email error:", err);
     return new Response(JSON.stringify({ error: (err as Error).message }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

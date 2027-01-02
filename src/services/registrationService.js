@@ -247,14 +247,8 @@ export async function submitRegistrationToDB(payload) {
       role: m.role,
     }));
 
-    console.log(
-      '[registrationService] membersPayload.length:',
-      membersPayload.length,
-      emailMembers
-    );
-
     try {
-      const { data: fnData, error: fnError } = await supabase.functions.invoke(
+      const { error: fnError } = await supabase.functions.invoke(
         'send-registration-email',
         {
           body: {
@@ -266,8 +260,6 @@ export async function submitRegistrationToDB(payload) {
       );
       if (fnError) {
         console.error('Failed to trigger confirmation email:', fnError);
-      } else if (fnData) {
-        console.log('[registrationService] send-registration-email response:', fnData);
       }
     } catch (emailErr) {
       console.error('Failed to trigger confirmation email:', emailErr);
@@ -336,15 +328,5 @@ export async function submitRegistrationToDB(payload) {
   return {
     ok: true,
     registrationId: record.id,
-  };
-}
-
-/**
- * Optional confirmation email hook (ready for Supabase Edge Function / Resend / EmailJS).
- */
-export async function sendConfirmationEmails(payload) {
-  return {
-    ok: true,
-    notifiedCount: 1 + (payload.members?.length || 0),
   };
 }

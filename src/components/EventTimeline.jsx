@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Globe,
+  Lock,
   MapPin,
   PlayCircle,
   Video,
@@ -321,17 +322,44 @@ export default function EventTimeline() {
             typeof item.recording_link === 'string' &&
             item.recording_link.trim().length > 0;
 
-          const showZoomButton =
-            (state.status === 'UPCOMING' ||
-              state.status === 'OPEN' ||
-              state.status === 'LIVE') &&
-            hasZoomLink;
-          const showWatchRecording =
-            state.status === 'COMPLETED' && hasRecordingLink;
-
+          const titleLower = (item.title || '').toLowerCase();
           const isZoomPlatform = (item.platform_or_location || '')
             .toLowerCase()
             .includes('zoom');
+          const isOnlineSession = !item.is_registration && !item.is_physical;
+          const isOnlineWorkshop =
+            isOnlineSession && titleLower.includes('workshop');
+
+          // For the 2 Online Workshops: as soon as `recording_link` is added in Supabase,
+          // hide `JOIN ZOOM` and display `VIEW ZOOM RECORDING`.
+          const showViewRecordingButton = isOnlineWorkshop && hasRecordingLink;
+
+          // For the 2 Online Workshops & Virtual Inspection/Qualification Round:
+          // Keep `JOIN ZOOM` visible & deactivated until 30 minutes before `start_time`,
+          // activate at T - 30 mins and while LIVE/OPEN (when `zoom_link` is provided),
+          // and hide once COMPLETED/CLOSED or once `recording_link` replaces it.
+          const startMs = Date.parse(item.start_time);
+          const THIRTY_MINS_MS = 30 * 60 * 1000;
+          const isWithin30MinsOfStart =
+            !Number.isNaN(startMs) && nowMs >= startMs - THIRTY_MINS_MS;
+
+          const isSessionUpcomingOrLive =
+            state.status === 'UPCOMING' ||
+            state.status === 'LIVE' ||
+            state.status === 'OPEN';
+
+          const showZoomSlot =
+            isOnlineSession &&
+            (isZoomPlatform || hasZoomLink) &&
+            isSessionUpcomingOrLive &&
+            !showViewRecordingButton;
+
+          const isZoomButtonActive =
+            showZoomSlot &&
+            hasZoomLink &&
+            (state.status === 'LIVE' ||
+              state.status === 'OPEN' ||
+              (state.status === 'UPCOMING' && isWithin30MinsOfStart));
 
           return (
             <article
@@ -433,19 +461,31 @@ export default function EventTimeline() {
                     <div className="pcb-ended-stamp">{state.endedLabel}</div>
                   )}
 
-                  {showZoomButton && (
-                    <a
-                      href={item.zoom_link.trim()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="pcb-action-btn btn-zoom"
-                    >
-                      <span>JOIN ZOOM</span>
-                      <ArrowUpRight size={13} aria-hidden="true" />
-                    </a>
-                  )}
+                  {showZoomSlot &&
+                    (isZoomButtonActive ? (
+                      <a
+                        href={item.zoom_link.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="pcb-action-btn btn-zoom"
+                      >
+                        <span>JOIN ZOOM</span>
+                        <ArrowUpRight size={13} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pcb-action-btn btn-zoom is-disabled"
+                        disabled
+                        aria-disabled="true"
+                        title="Activates 30 minutes before the session starts"
+                      >
+                        <Lock size={12} aria-hidden="true" />
+                        <span>JOIN ZOOM</span>
+                      </button>
+                    ))}
 
-                  {showWatchRecording && (
+                  {showViewRecordingButton && (
                     <a
                       href={item.recording_link.trim()}
                       target="_blank"
@@ -453,7 +493,7 @@ export default function EventTimeline() {
                       className="pcb-action-btn btn-recording"
                     >
                       <PlayCircle size={13} aria-hidden="true" />
-                      <span>WATCH RECORDING</span>
+                      <span>VIEW ZOOM RECORDING</span>
                       <ArrowUpRight size={13} aria-hidden="true" />
                     </a>
                   )}
