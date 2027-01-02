@@ -19,6 +19,11 @@ import EventTimeline from './components/EventTimeline.jsx';
 import FaqSection from './components/FaqSection.jsx';
 import HeroAboutRobotRig from './components/HeroAboutRobotRig.jsx';
 import RegistrationSection from './components/RegistrationSection.jsx';
+import RobotBriefingControl, {
+  MobileBriefingTrigger,
+  WordHighlightedCaption,
+  useRobotBriefing,
+} from './components/RobotBriefingControl.jsx';
 import SectionDivider from './components/SectionDivider.jsx';
 import SiteFooter from './components/SiteFooter.jsx';
 import SponsorsSection from './components/SponsorsSection.jsx';
@@ -42,6 +47,21 @@ const ORG_IES_LOGO = '/assets/Logos/organizers/SLTC%20IES%20White%20Logo@2x.png'
 
 export default function App() {
   const regStatus = useRegistrationStatus();
+  const briefing = useRobotBriefing();
+  const {
+    briefingPhase,
+    isActive: isBriefingActive,
+    isPlaying: isBriefingPlaying,
+    subtitle: briefingSubtitle,
+    stopBriefing,
+    subscribeVoiceFrame,
+  } = briefing;
+  // On mobile (< lg), hide SYS.02 description block only while voice is actively playing
+  const isMobileSubtitleActive = isBriefingPlaying;
+
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 1024
+  );
   const [activeSection, setActiveSection] = useState('hero');
   const [isScrolled, setIsScrolled] = useState(
     () => typeof window !== 'undefined' && window.scrollY > 0
@@ -50,6 +70,7 @@ export default function App() {
   const [activeSynthId, setActiveSynthId] = useState(EWASTE_SYNTHESIZER[0].id);
 
   const heroTrackRef = useRef(null);
+  const briefingControlRef = useRef(null);
   const aboutSectionRef = useRef(null);
   const timelineSectionRef = useRef(null);
   const timelineDockRef = useRef(null);
@@ -139,6 +160,10 @@ export default function App() {
       partingStateRef.current.scrollT = Math.min(1, Math.max(0, hProg / 0.65));
       applyMonographParallax();
 
+      // Feed 0% (Searching Pose) -> 100% (Standing Pose) directly into right-side Pose Sequence bar
+      const poseSeqT = Math.min(1, Math.max(0, hProg / 0.86));
+      briefingControlRef.current?.setPoseProgress(poseSeqT);
+
       if (heroColophonRef.current) {
         if (window.innerWidth <= 1024) {
           heroColophonRef.current.style.opacity = '1';
@@ -151,6 +176,33 @@ export default function App() {
     },
     [applyMonographParallax, measureHeroCopyLayout]
   );
+
+  const handleSeekHeroPose = useCallback((targetSeqT) => {
+    const heroEl = heroTrackRef.current;
+    if (!heroEl) return;
+
+    const clampedT = Math.min(1, Math.max(0, Number(targetSeqT) || 0));
+    if (window.innerWidth <= 1024) {
+      briefingControlRef.current?.setPoseProgress(clampedT);
+      return;
+    }
+
+    const navH =
+      parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--nav-height')
+      ) || 84;
+    const viewportH = window.innerHeight - navH;
+    const scrollable = Math.max(1, heroEl.offsetHeight - viewportH);
+    const heroTopDoc = heroEl.getBoundingClientRect().top + window.scrollY - navH;
+    const targetHeroProg = clampedT * 0.86;
+
+    window.scrollTo({
+      top: Math.max(0, heroTopDoc + targetHeroProg * scrollable),
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+    });
+  }, []);
 
   // Subtle pointer-driven headline parting & backlight shift (paused under prefers-reduced-motion)
   useEffect(() => {
@@ -218,6 +270,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1024px)');
+    const syncCompact = (e) => setIsCompactViewport(e.matches);
+    setIsCompactViewport(mq.matches);
+    mq.addEventListener('change', syncCompact);
+    return () => mq.removeEventListener('change', syncCompact);
+  }, []);
+
+  useEffect(() => {
     const handleNavScroll = () => {
       const scrolledNow = window.scrollY > 0;
       setIsScrolled((prev) => (prev !== scrolledNow ? scrolledNow : prev));
@@ -243,6 +303,46 @@ export default function App() {
     };
   }, [mobileMenuOpen]);
 
+  const handleSectionNavClick = useCallback(
+    (e, sectionId, shouldCloseMobileMenu = false) => {
+      setActiveSection(sectionId);
+      if (shouldCloseMobileMenu) {
+        setMobileMenuOpen(false);
+      }
+
+      // If voice briefing is active/playing, stop it & unlock page scroll immediately,
+      // then smoothly navigate straight to the clicked section.
+      if (isBriefingActive) {
+        e.preventDefault();
+        stopBriefing();
+
+        window.requestAnimationFrame(() => {
+          const prefersReduced = window.matchMedia(
+            '(prefers-reduced-motion: reduce)'
+          ).matches;
+          const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+
+          if (sectionId === 'hero') {
+            window.scrollTo({ top: 0, behavior: scrollBehavior });
+          } else {
+            const targetEl = document.getElementById(sectionId);
+            if (targetEl) {
+              targetEl.scrollIntoView({
+                behavior: scrollBehavior,
+                block: 'start',
+              });
+            }
+          }
+
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', `#${sectionId}`);
+          }
+        });
+      }
+    },
+    [isBriefingActive, stopBriefing]
+  );
+
   const currentSynth =
     EWASTE_SYNTHESIZER.find((item) => item.id === activeSynthId) || EWASTE_SYNTHESIZER[0];
 
@@ -258,7 +358,12 @@ export default function App() {
       {/* ================= ULTRA-BARE MONOGRAPH TOP NAVIGATION BAR ================= */}
       <header className={`site-header ${isScrolled ? 'is-scrolled' : ''}`}>
         <div className="container header-inner">
-          <a href="#hero" className="brand-link" aria-label="Silicon Pulse Home">
+          <a
+            href="#hero"
+            className="brand-link"
+            aria-label="Silicon Pulse Home"
+            onClick={(e) => handleSectionNavClick(e, 'hero')}
+          >
             <img
               src={BRAND_EMBLEM_LOGO}
               alt="Silicon Pulse Emblem"
@@ -275,7 +380,7 @@ export default function App() {
                 <a
                   href={`#${link.id}`}
                   className={`nav-item ${activeSection === link.id ? 'active' : ''}`}
-                  onClick={() => setActiveSection(link.id)}
+                  onClick={(e) => handleSectionNavClick(e, link.id)}
                 >
                   {link.label}
                 </a>
@@ -290,7 +395,11 @@ export default function App() {
 
           <div className="nav-actions">
             {regStatus.isOpen ? (
-              <a href="#register" className="btn-nav-outline">
+              <a
+                href="#register"
+                className="btn-nav-outline"
+                onClick={(e) => handleSectionNavClick(e, 'register')}
+              >
                 <span>{regStatus.buttonLabel}</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </a>
@@ -324,10 +433,7 @@ export default function App() {
                 key={link.id}
                 href={`#${link.id}`}
                 className={`nav-item ${activeSection === link.id ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveSection(link.id);
-                  setMobileMenuOpen(false);
-                }}
+                onClick={(e) => handleSectionNavClick(e, link.id, true)}
               >
                 {link.label}
               </a>
@@ -336,7 +442,7 @@ export default function App() {
               <a
                 href="#register"
                 className="btn-nav-outline mobile-drawer-cta"
-                onClick={() => setMobileMenuOpen(false)}
+                onClick={(e) => handleSectionNavClick(e, 'register', true)}
               >
                 <span>{regStatus.buttonLabel}</span>
                 <ArrowRight size={14} aria-hidden="true" />
@@ -373,6 +479,8 @@ export default function App() {
                   getTitleMetrics={measureHeroCopyLayout}
                   backlightRef={heroBacklightRef}
                   onHeroProgress={handleHeroScrollProgress}
+                  briefingPhase={briefingPhase}
+                  subscribeVoiceFrame={subscribeVoiceFrame}
                   mode="desktop-shared"
                 />
               </div>
@@ -410,6 +518,8 @@ export default function App() {
                   <HeroAboutRobotRig
                     heroTrackRef={heroTrackRef}
                     aboutSectionRef={aboutSectionRef}
+                    briefingPhase={briefingPhase}
+                    subscribeVoiceFrame={subscribeVoiceFrame}
                     mode="mobile-hero"
                   />
                 </div>
@@ -418,18 +528,61 @@ export default function App() {
               {/* Left Side Editorial Pitch + Countdown Timer Box + Action Buttons */}
               <div className="container hero-monograph-stage">
                 <div className="hero-left-stack">
-                  <div className="hero-sys-caption">SYS.02 &mdash; 70%+ RECLAIMED SILICON</div>
-                  <p className="hero-monograph-pitch">
-                    Sri Lanka&rsquo;s premier electronic circuits design competition powered by
-                    reclaimed e-waste.
-                  </p>
+                  {/* Mobile-Only On-Demand Caption HUD: Rendered ABOVE Countdown on mobile (< lg), only while voice is playing */}
+                  {isCompactViewport &&
+                    isBriefingPlaying &&
+                    briefingSubtitle.visible &&
+                    briefingSubtitle.caption && (
+                      <div
+                        className={`mobile-above-countdown-caption ${
+                          briefingSubtitle.fading ? 'is-fading-out' : ''
+                        }`}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <div className="mobile-subtitle-card-head">
+                          <span className="hero-subtitle-tag" aria-hidden="true">
+                            VOICE_TX // {briefingSubtitle.caption.index}
+                          </span>
+                        </div>
+                        <WordHighlightedCaption
+                          caption={briefingSubtitle.caption}
+                          wordIndex={briefingSubtitle.wordIndex}
+                        />
+                      </div>
+                    )}
 
-                  {/* Countdown Timer Box placed on the left side directly above the buttons */}
+                  {/* Tagline Block: Always visible on desktop (lg+); smoothly hidden on mobile (< lg) while voice plays */}
+                  <div
+                    className={`hero-tagline-block ${
+                      isMobileSubtitleActive ? 'is-hidden-on-mobile-voice' : ''
+                    }`}
+                  >
+                    <div className="hero-sys-caption">
+                      SYS.02 &mdash; 70%+ RECLAIMED SILICON
+                    </div>
+                    <p className="hero-monograph-pitch">
+                      Sri Lanka&rsquo;s premier electronic circuits design competition powered by
+                      reclaimed e-waste.
+                    </p>
+                  </div>
+
+                  {/* Countdown Timer Box (order: 1 on mobile, directly above buttons on desktop) */}
                   <CountdownTimer />
+
+                  {/* Mobile-Only Voice Briefing Trigger + Single Inline Voice Level Chart: right under Countdown on mobile */}
+                  <MobileBriefingTrigger
+                    briefing={briefing}
+                    isCompactViewport={isCompactViewport}
+                  />
 
                   <div className="hero-monograph-actions">
                     {regStatus.isOpen ? (
-                      <a href="#register" className="btn-amber-solid">
+                      <a
+                        href="#register"
+                        className="btn-amber-solid"
+                        onClick={(e) => handleSectionNavClick(e, 'register')}
+                      >
                         {regStatus.buttonLabel}
                       </a>
                     ) : (
@@ -442,13 +595,49 @@ export default function App() {
                         {regStatus.buttonLabel}
                       </button>
                     )}
-                    <a href="#timeline" className="link-quiet-editorial">
+                    <a
+                      href="#timeline"
+                      className="link-quiet-editorial"
+                      onClick={(e) => handleSectionNavClick(e, 'timeline')}
+                    >
                       <span>VIEW TIMELINE</span>
                       <ArrowUpRight size={15} aria-hidden="true" />
                     </a>
                   </div>
                 </div>
+
+                {/* Right Side Desktop Control Panel (lg+): Voice Button + Single Inline Voice Level Indicator + Separate Pose Sequence Bar */}
+                <RobotBriefingControl
+                  ref={briefingControlRef}
+                  briefing={briefing}
+                  onSeekPose={handleSeekHeroPose}
+                  isCompactViewport={isCompactViewport}
+                />
               </div>
+
+              {/* Desktop / Web View (lg+) Bottom-Center Caption HUD Box (bottom-8 left-1/2 -translate-x-1/2, only while playing) */}
+              {!isCompactViewport &&
+                isBriefingPlaying &&
+                briefingSubtitle.visible &&
+                briefingSubtitle.caption && (
+                  <div
+                    className={`hero-desktop-bottom-caption ${
+                      briefingSubtitle.fading ? 'is-fading-out' : ''
+                    }`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <div className="desktop-subtitle-head">
+                      <span className="hero-subtitle-tag" aria-hidden="true">
+                        VOICE_TX // {briefingSubtitle.caption.index}
+                      </span>
+                    </div>
+                    <WordHighlightedCaption
+                      caption={briefingSubtitle.caption}
+                      wordIndex={briefingSubtitle.wordIndex}
+                    />
+                  </div>
+                )}
 
               {/* Borderless Colophon Footer Anchor (Organizers + Mono Stamp) */}
               <div ref={heroColophonRef} className="container hero-colophon-anchor">
@@ -485,7 +674,7 @@ export default function App() {
           <section
             id="about"
             ref={aboutSectionRef}
-            className="section-block section-alt"
+            className="section-block section-alt overflow-x-clip"
             aria-labelledby="about-heading"
           >
             <div className="container about-continuation-grid">
@@ -600,7 +789,7 @@ export default function App() {
           <section
             id="timeline"
             ref={timelineSectionRef}
-            className="section-block"
+            className="section-block overflow-x-clip"
             aria-labelledby="timeline-heading"
           >
             <div className="container timeline-continuation-grid">

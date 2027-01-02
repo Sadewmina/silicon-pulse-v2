@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import RobotWebGL3DCanvas from './RobotWebGL3DCanvas.jsx';
+import TalkingUpperBodyRig from './TalkingUpperBodyRig.jsx';
 
 export const SEQUENCE_FRAMES = [
   '/assets/Character/sequence/pose-1.png',
@@ -18,6 +19,15 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const smoothstep = (edge0, edge1, x) => {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
+};
+const easeOutCubic = (x) => {
+  const t = clamp(x, 0, 1);
+  return 1 - Math.pow(1 - t, 3);
+};
+// Smooth cubic-bezier(0.65, 0, 0.35, 1) easing for Stage 2 upper-body camera zoom
+const easeInOutCubic = (x) => {
+  const t = clamp(x, 0, 1);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
 
 const getOffsetRelativeTo = (el, ancestor) => {
@@ -56,15 +66,20 @@ export default function HeroAboutRobotRig({
   getTitleMetrics,
   backlightRef,
   onHeroProgress,
+  briefingPhase = 'idle',
+  subscribeVoiceFrame = null,
   mode = 'desktop-shared', // 'desktop-shared' | 'mobile-hero'
 }) {
   const stageMoverRef = useRef(null);
   const spriteViewportRef = useRef(null);
   const frameRefs = useRef([]);
+  const talkingHeroLayerRef = useRef(null);
   const upperBodyRef = useRef(null);
   const auraRef = useRef(null);
   const localBacklightRef = useRef(null);
   const webglActiveRef = useRef(false);
+  const briefingPhaseRef = useRef(briefingPhase);
+  const requestTickRef = useRef(null);
   const [webglActive, setWebglActive] = useState(false);
 
   const layoutMetricsRef = useRef({
@@ -90,14 +105,29 @@ export default function HeroAboutRobotRig({
   }, []);
 
   useEffect(() => {
+    briefingPhaseRef.current = briefingPhase;
+    if (requestTickRef.current) {
+      requestTickRef.current();
+    }
+  }, [briefingPhase]);
+
+  useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let rafId = null;
+    let lastFrameTime =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     const smoothed = {
       hero: 0,
       about: 0,
       timeline: 0,
       guidelines: 0,
+      voiceStand: briefingPhaseRef.current !== 'idle' ? 1 : 0,
+      voiceZoom:
+        briefingPhaseRef.current === 'zooming' ||
+        briefingPhaseRef.current === 'speaking'
+          ? 1
+          : 0,
       initialized: false,
     };
 
@@ -121,10 +151,15 @@ export default function HeroAboutRobotRig({
         const renderedImgH = Math.min(vpH, vpW / 0.75);
         const renderedImgW = renderedImgH * 0.75;
 
-        // Center horizontally under "E-WASTE TO INNOVATION" on wide screens, with gentle clearance
-        // on narrower laptops (1025-1280px) so the character never touches the left Countdown Box
-        const minSafeCenterX = Math.min(layerW * 0.62, 470 + renderedImgW * 0.27);
-        const desiredHeroCenterX = Math.max(layerW / 2, minSafeCenterX);
+        // Center horizontally under "E-WASTE TO INNOVATION" on wide screens, with balanced clearance
+        // between the left Countdown stack and the right Voice Briefing & Pose Sequence dock on narrow laptops
+        const minSafeCenterX = Math.min(layerW * 0.56, 446 + renderedImgW * 0.24);
+        const maxSafeCenterX = Math.max(layerW * 0.5, layerW - 304 - renderedImgW * 0.2);
+        const desiredHeroCenterX = clamp(
+          Math.max(layerW / 2, minSafeCenterX),
+          layerW * 0.48,
+          maxSafeCenterX
+        );
         const centerShiftX = desiredHeroCenterX - vpCenterX;
 
         // In Hero (about = 0), stageMover lifts by -48px so boots sit cleanly above the bottom colophon
@@ -241,19 +276,39 @@ export default function HeroAboutRobotRig({
       return { targetHero, targetAbout, targetTimeline, targetGuidelines };
     };
 
-    const applyVisuals = (hProg, aProg, tProg, gProg = 0) => {
+    const applyVisuals = (
+      hProg,
+      aProg,
+      tProg,
+      gProg = 0,
+      vStandRaw = 0,
+      vZoomRaw = 0
+    ) => {
       const effectiveAbout = mode === 'mobile-hero' ? 0 : aProg;
       const effectiveTimeline = mode === 'mobile-hero' ? 0 : tProg;
       const effectiveGuidelines = mode === 'mobile-hero' ? 0 : gProg;
-      const effectiveHero = hProg;
+
+      const standEased = easeOutCubic(vStandRaw);
+      const zoomEased = easeInOutCubic(vZoomRaw);
+
+      // Stage 1: Searching Pose -> Standing Pose (0.86) in center of Hero section
+      const effectiveHero = Math.max(hProg, standEased * 0.86);
 
       if (onHeroProgress) {
         onHeroProgress(effectiveHero, effectiveAbout);
       }
 
-      // Hero scroll (0..1) drives pose-1..pose-6 and finishes cleanly on full standing pose-6
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+      const isSpeakingNow = briefingPhaseRef.current === 'speaking';
+      const activeAuraBoost =
+        !prefersReducedMotion && isSpeakingNow
+          ? (0.18 + 0.08 * Math.sin(nowMs * 0.0052)) * zoomEased
+          : 0.14 * zoomEased;
+
+      // Hero sequence (0..1) drives pose-1..pose-6 and finishes cleanly on full standing pose-6
       const seqEnd = 0.86;
-      const seqT = clamp(effectiveHero / seqEnd, 0, 1);
+      const seqT =
+        mode === 'mobile-hero' ? standEased : clamp(effectiveHero / seqEnd, 0, 1);
       const floatIdx = seqT * 5;
       const baseIdx = Math.min(5, Math.floor(floatIdx));
       const nextIdx = Math.min(5, baseIdx + 1);
@@ -266,6 +321,13 @@ export default function HeroAboutRobotRig({
       const guidelinesExitT = smoothstep(0.0, 0.96, effectiveGuidelines);
       const exitOpacity = 1 - guidelinesExitT;
       const upperMorphT = smoothstep(0.06, 0.9, effectiveAbout);
+
+      const isMobileHero = mode === 'mobile-hero';
+      // Keep zoomed Hero talking upper-body rig active only inside Hero (fades out cleanly if scrolling into #about)
+      const heroZoomGate = isMobileHero
+        ? 1
+        : 1 - smoothstep(0.04, 0.5, upperMorphT);
+      const activeZoom = zoomEased * heroZoomGate;
 
       if (stageMoverRef.current) {
         if (mode === 'desktop-shared') {
@@ -304,9 +366,24 @@ export default function HeroAboutRobotRig({
             2
           )}px, 0) scale(${stageScale.toFixed(4)})`;
         } else if (mode === 'mobile-hero') {
+          // Stage 1 on Mobile: smoothly transition centered mobile Hero robot from crouched searching pose
+          // (scale 1.72) to full standing pose (scale 1.1) before Stage 2 zooms into upper-body-part.png
+          const mStandT = smoothstep(0.0, 1.0, seqT);
+          const mInitialRatio = 0.548 * 1.72;
+          const mStandingRatio = 0.89 * 1.1;
+          const mDesiredRatio =
+            mInitialRatio + (mStandingRatio - mInitialRatio) * mStandT;
+          const mCurrentPoseRatio = 0.548 + 0.342 * Math.pow(seqT, 0.62);
+          const mSettleT = smoothstep(0.82, 1.0, seqT);
+          const mRawScale = mDesiredRatio / mCurrentPoseRatio;
+          const mScale = mRawScale * (1 - mSettleT) + 1.1 * mSettleT;
+          const mTy = 18 + (8 - 18) * mStandT;
+
           stageMoverRef.current.style.opacity = '1';
           stageMoverRef.current.style.visibility = 'visible';
-          stageMoverRef.current.style.transform = 'translate3d(0, 18px, 0) scale(1.72)';
+          stageMoverRef.current.style.transform = `translate3d(0, ${mTy.toFixed(
+            2
+          )}px, 0) scale(${mScale.toFixed(4)})`;
         } else {
           stageMoverRef.current.style.opacity = '1';
           stageMoverRef.current.style.visibility = 'visible';
@@ -314,7 +391,33 @@ export default function HeroAboutRobotRig({
         }
       }
 
-      const isMobileHero = mode === 'mobile-hero';
+      // Stage 2: 1:1 Anatomically Registered Zoom & Crossfade (Standing Pose-6 <-> Upper Body Part)
+      // At activeZoom = 0, uStartScale = 0.647 matches pose-6 eye-to-reactor span 1:1;
+      // At activeZoom = 1, zooms cleanly into centered Hero upper-body close-up.
+      const uStartScale = 0.647;
+      const uEndScale = isMobileHero ? 1.16 : 1.24;
+      const uStartY = -4;
+      const uEndY = isMobileHero ? 10 : 32;
+      const heroZoomUpperScale =
+        uStartScale + (uEndScale - uStartScale) * activeZoom;
+      const heroZoomUpperY = uStartY + (uEndY - uStartY) * activeZoom;
+      const heroZoomFadeOutPose6 = 1 - smoothstep(0.08, 0.84, activeZoom);
+      const heroZoomUpperOpacity = smoothstep(0.05, 0.8, activeZoom);
+
+      if (talkingHeroLayerRef.current) {
+        if (heroZoomUpperOpacity <= 0.004) {
+          talkingHeroLayerRef.current.style.opacity = '0';
+          talkingHeroLayerRef.current.style.visibility = 'hidden';
+        } else {
+          talkingHeroLayerRef.current.style.visibility = 'visible';
+          talkingHeroLayerRef.current.style.opacity =
+            heroZoomUpperOpacity.toFixed(3);
+          talkingHeroLayerRef.current.style.transform = `translate3d(0, ${heroZoomUpperY.toFixed(
+            2
+          )}px, 0) scale(${heroZoomUpperScale.toFixed(4)})`;
+        }
+      }
+
       const { vpFullH, hoodAnchorY, stomachBaseSpan, aboutScale, timelineScale } =
         layoutMetricsRef.current;
       // Continuously lock stomach bottom (76.22%) to exact viewport bottom across both About and Timeline
@@ -331,16 +434,24 @@ export default function HeroAboutRobotRig({
         let scale = 1;
         let frameY = 0;
 
-        if (isMobileHero) {
-          opacity = i === 0 ? 1 : 0;
-        } else if (upperMorphT <= 0.001) {
-          // Pure Hero sequence ending on full standing robot character (pose-6)
+        if (isMobileHero || upperMorphT <= 0.001) {
+          // Pure Hero sequence (both Desktop & Mobile) interpolating pose-1 -> pose-6 smoothly
           if (i === baseIdx && i === nextIdx) {
             opacity = 1;
           } else if (i === baseIdx) {
             opacity = clamp((1 - crossBlend) * 1.45, 0, 1);
           } else if (i === nextIdx) {
             opacity = clamp(crossBlend * 1.25, 0, 1);
+          }
+
+          // During Stage 2 (Standing Pose -> Upper Body Zoom), dolly-zoom pose-6 in sync with
+          // upper-body-part.png while crossfading cleanly to 0 opacity
+          if (activeZoom > 0.001) {
+            opacity *= heroZoomFadeOutPose6;
+            if (i === 5) {
+              scale = heroZoomUpperScale / uStartScale;
+              frameY = heroZoomUpperY;
+            }
           }
         } else if (i === 5) {
           // Keep pose-6 hood & chest reactor locked 1:1 with upper body part.png as it enlarges and drops stomach to viewport bottom
@@ -376,35 +487,79 @@ export default function HeroAboutRobotRig({
 
       // Soft warm amber radial backlight behind the figure
       if (auraRef.current) {
-        const auraPower = 0.42 + effectiveHero * 0.3 + effectiveAbout * 0.18;
-        auraRef.current.style.opacity = clamp(auraPower, 0.38, 0.92).toFixed(2);
-        auraRef.current.style.transform = `scale(${(0.92 + effectiveHero * 0.18).toFixed(3)})`;
+        const auraPower =
+          0.42 + effectiveHero * 0.3 + effectiveAbout * 0.18 + activeAuraBoost;
+        auraRef.current.style.opacity = clamp(auraPower, 0.38, 0.96).toFixed(2);
+        auraRef.current.style.transform = `scale(${(
+          0.92 +
+          effectiveHero * 0.18 +
+          activeZoom * 0.1
+        ).toFixed(3)})`;
       }
     };
 
     const tick = () => {
+      const now =
+        typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const dt = Math.min(0.064, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
       const { targetHero, targetAbout, targetTimeline, targetGuidelines } = readTargets();
+      const phase = briefingPhaseRef.current;
+      const wantStand = phase !== 'idle';
+      const wantZoom = phase === 'zooming' || phase === 'speaking';
 
       if (!smoothed.initialized || prefersReducedMotion) {
         smoothed.hero = targetHero;
         smoothed.about = targetAbout;
         smoothed.timeline = targetTimeline;
         smoothed.guidelines = targetGuidelines;
+        smoothed.voiceStand = wantStand ? 1 : 0;
+        smoothed.voiceZoom = wantZoom ? 1 : 0;
         smoothed.initialized = true;
       } else {
         smoothed.hero += (targetHero - smoothed.hero) * 0.14;
         smoothed.about += (targetAbout - smoothed.about) * 0.14;
         smoothed.timeline += (targetTimeline - smoothed.timeline) * 0.14;
         smoothed.guidelines += (targetGuidelines - smoothed.guidelines) * 0.14;
+
+        if (wantStand) {
+          // Stage 1: crisp fast playback Searching Pose -> Standing Pose (~0.48s)
+          smoothed.voiceStand = Math.min(1, smoothed.voiceStand + dt / 0.48);
+          // Stage 2: smooth cubic-bezier Standing Pose -> Upper Body Zoom (~0.70s)
+          if (wantZoom || smoothed.voiceStand >= 0.96) {
+            smoothed.voiceZoom = Math.min(1, smoothed.voiceZoom + dt / 0.7);
+          }
+        } else {
+          // Reverse Stage 2 first: Zoom out from Upper Body -> Standing Pose (~0.64s)
+          smoothed.voiceZoom = Math.max(0, smoothed.voiceZoom - dt / 0.64);
+          // Reverse Stage 1 next: Standing Pose -> Searching Pose (~0.55s)
+          if (smoothed.voiceZoom <= 0.12) {
+            smoothed.voiceStand = Math.max(0, smoothed.voiceStand - dt / 0.55);
+          }
+        }
       }
 
-      applyVisuals(smoothed.hero, smoothed.about, smoothed.timeline, smoothed.guidelines);
+      const targetStandVal = wantStand ? 1 : 0;
+      const targetZoomVal = wantZoom ? 1 : 0;
+
+      applyVisuals(
+        smoothed.hero,
+        smoothed.about,
+        smoothed.timeline,
+        smoothed.guidelines,
+        smoothed.voiceStand,
+        smoothed.voiceZoom
+      );
 
       const stillMoving =
         Math.abs(targetHero - smoothed.hero) > 0.0006 ||
         Math.abs(targetAbout - smoothed.about) > 0.0006 ||
         Math.abs(targetTimeline - smoothed.timeline) > 0.0006 ||
-        Math.abs(targetGuidelines - smoothed.guidelines) > 0.0006;
+        Math.abs(targetGuidelines - smoothed.guidelines) > 0.0006 ||
+        Math.abs(targetStandVal - smoothed.voiceStand) > 0.0006 ||
+        Math.abs(targetZoomVal - smoothed.voiceZoom) > 0.0006 ||
+        (phase === 'speaking' && !prefersReducedMotion);
 
       if (stillMoving) {
         rafId = window.requestAnimationFrame(tick);
@@ -415,9 +570,12 @@ export default function HeroAboutRobotRig({
 
     const requestTick = () => {
       if (rafId === null) {
+        lastFrameTime =
+          typeof performance !== 'undefined' ? performance.now() : Date.now();
         rafId = window.requestAnimationFrame(tick);
       }
     };
+    requestTickRef.current = requestTick;
 
     const handleResize = () => {
       measureRobotLayout();
@@ -438,6 +596,7 @@ export default function HeroAboutRobotRig({
     window.addEventListener('resize', handleResize, { passive: true });
 
     return () => {
+      requestTickRef.current = null;
       window.removeEventListener('scroll', requestTick);
       window.removeEventListener('resize', handleResize);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -498,6 +657,14 @@ export default function HeroAboutRobotRig({
               style={{ opacity: idx === 0 ? 1 : 0 }}
             />
           ))}
+
+          {/* Hero Stage 2/3 Zoomed Talking Upper-Body Rig (Eyes, Vocal Mouth Grille, Chest Core & Micro-Motion) */}
+          <TalkingUpperBodyRig
+            ref={talkingHeroLayerRef}
+            src={UPPER_BODY_IMG}
+            subscribeVoiceFrame={subscribeVoiceFrame}
+            isSpeaking={briefingPhase === 'speaking'}
+          />
 
           {mode === 'desktop-shared' && (
             <div
